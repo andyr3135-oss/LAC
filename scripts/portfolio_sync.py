@@ -21,7 +21,21 @@ def sync():
         expected = f"https://github.com/andyr3135-oss/{name}.git"
         if git(repo, "remote", "get-url", "--push", "origin") != expected:
             raise RuntimeError("Unexpected push destination")
-    tip = git(SOURCE, "rev-parse", "refs/heads/main")
+    base = git(SOURCE, "rev-parse", "refs/remotes/origin/main")
+    tip = base
+    pending = git(SOURCE, "rev-list", "--reverse", base + "..refs/heads/main")
+    for sha in pending.splitlines():
+        # A push includes all ancestors. Never publish an incomplete parent or merge.
+        if git(SOURCE, "show", "-s", "--format=%P", sha) != tip:
+            break
+        if not git(SOURCE, "show", "-s", "--format=%(trailers:key=Portfolio,valueonly)", sha):
+            break
+        tip = sha
+    origin = git(DATA, "rev-parse", "refs/remotes/origin/main")
+    if tip == base and git(DATA, "rev-parse", "refs/heads/main") == origin:
+        published = json.loads(git(DATA, "show", origin + ":timeline.json"))
+        if any(e.get("project") == "lac" and e.get("commit") == tip for e in published):
+            return
     git(SOURCE, "push", "origin", tip + ":refs/heads/main")
     if git(DATA, "branch", "--show-current") != "main" or git(DATA, "status", "--porcelain"):
         raise RuntimeError("Portfolio-Data must be clean and on main")
