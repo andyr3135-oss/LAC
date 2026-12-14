@@ -370,7 +370,11 @@ JOURNAL_WINDOWS = {"1h": ("1 hour ago", "최근 1시간"), "24h": ("24 hours ago
                    "7d": ("7 days ago", "최근 7일")}
 
 
-def journal(unit="", priority="", keyword="", window=""):
+def journal(unit="", priority="", keyword="", window="", boot="", kernel=False):
+    if boot not in ("", "0", "-1"):
+        raise ValueError("조회할 부팅 범위를 선택하세요.")
+    if kernel and unit:
+        raise ValueError("커널 로그를 조회하려면 서비스 이름을 비우세요.")
     if unit and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,119}\.service", unit):
         raise ValueError("서비스 이름을 name.service 형식으로 입력하세요.")
     if priority and priority not in PRIORITIES:
@@ -380,6 +384,10 @@ def journal(unit="", priority="", keyword="", window=""):
     if window and window not in JOURNAL_WINDOWS:
         raise ValueError("목록에서 조회 시간 범위를 선택하세요.")
     args = ["journalctl", "--no-pager", "--lines=100", "--output=short-iso"]
+    if boot:
+        args.append(f"--boot={boot}")
+    if kernel:
+        args.append("_TRANSPORT=kernel")
     if window:
         args.append(f"--since={JOURNAL_WINDOWS[window][0]}")
     if unit:

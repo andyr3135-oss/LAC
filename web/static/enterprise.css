@@ -122,7 +122,7 @@ input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; a
 .workspace-tools .quiet-button:hover { background: var(--hover); color: var(--text); }
 .primary-button, .change-form button[type=submit], .live-controls button:not(.danger-button) { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
 .primary-button:hover, .change-form button[type=submit]:hover { filter: brightness(1.1); }
-.danger-button { color: var(--danger-text); border-color: var(--danger); }
+.live-controls .danger-button, .danger-button { color: var(--danger-text); border-color: var(--danger); }
 .danger-button:hover, .danger-link:hover { background: color-mix(in srgb, var(--danger) 15%, var(--surface)); }
 .text-link, .notice a { color: var(--accent-text); }
 .text-link:hover, .notice a:hover { text-decoration: underline; }
@@ -413,7 +413,7 @@ dialog::backdrop { background: rgb(4 4 8 / .60); }
 .data-grid .table-sort { display: flex; align-items: center; justify-content: space-between; gap: 4px; width: 100%; padding: 8px 0; }
 .data-grid [aria-sort="ascending"] > .table-sort::after { content: "↑"; color: var(--accent-text); }
 .data-grid [aria-sort="descending"] > .table-sort::after { content: "↓"; color: var(--accent-text); }
-.enterprise-main :is(.resource-grid, .panel, .data-panel, .project-sidebar) a:not(.button):not(.quiet-button):not(.primary-button) { color: var(--accent-text); }
+.enterprise-main :is(.resource-grid, .panel, .data-panel, .project-sidebar) a:not(.button):not(.quiet-button):not(.primary-button):not(.remove-link) { color: var(--accent-text); }
 .enterprise-main :is(.resource-grid, .panel, .data-panel, .project-sidebar) a:not(.button):hover { text-decoration: underline; }
 .enterprise-main .remove-link { color: var(--danger-text); }
 .context-back { display: inline-flex; margin-bottom: 12px; color: var(--accent-text); }
@@ -651,3 +651,8 @@ dialog::backdrop { background: rgb(4 4 8 / .60); }
 .file-actions label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 880px) { .file-actions { grid-template-columns: minmax(0, 1fr); } }
 .file-actions .page-actions { flex-wrap: wrap; }
+
+.monitor-metric h3 a { display: flex; align-items: center; gap: 4px; }
+.monitor-metric h3 a::after { content: ""; position: absolute; inset: 0; }
+.monitor-metric h3 a .ui-icon { width: 14px; }
+.monitor-metric:has(a):is(:hover, :focus-within) { border-color: var(--primary); }

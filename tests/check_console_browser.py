@@ -87,10 +87,25 @@ def capture(browser, app, output, expect):
                 assert contrast(page, ".monitor-metric h3", ".monitor-metric") >= 4.5
                 assert contrast(page, ".workspace-path [aria-current]", ".workspace-bar") >= 4.5
                 page.screenshot(path=output / f"dashboard-{theme}-{width}x{height}.png")
+                page.locator('[data-resource="cpu"] a').click()
+                expect(page).to_have_url(ORIGIN + "/processes")
+                stop = page.get_by_role("link", name="lac-sample PID 123 종료 요청")
+                assert stop.evaluate("el => getComputedStyle(el).color") in ("rgb(162, 31, 36)", "rgb(252, 165, 165)")
+                stop.click()
+                drawer = page.locator("#work-drawer")
+                drawer.get_by_role("button", name="변경 내용 확인").click()
+                expect(drawer).to_contain_text("kill -TERM 123")
+                page.screenshot(path=output / f"term-{theme}-{width}x{height}.png")
                 for path in PAGES:
                     page.goto(ORIGIN + path)
                     check_layout(page)
-                    if path == "/soc":
+                    if path == "/logs":
+                        page.locator("select[name=boot]").select_option("0")
+                        page.locator("select[name=kernel]").select_option("1")
+                        page.get_by_role("button", name="조회", exact=True).click()
+                        expect(page.locator("select[name=kernel]")).to_have_value("1")
+                        expect(page.locator("select[name=boot]")).to_have_value("0")
+                    elif path == "/soc":
                         expect(page.locator(".soc-trend rect")).to_have_count(24)
                         expect(page.locator(".soc-coverage [data-poll]")).to_have_count(30)
                         page.get_by_label("조사 범위").select_option("urgent")
@@ -291,6 +306,8 @@ def browser_fixture(home):
     processes = MODULES["processes"]
     def sample_processes():
         tables = processes[2]()
+        tables[0] = Table(tables[0].title, tables[0].columns,
+                          [("123", "test", "S", "1.0", "0.2", "lac-sample")], "ok")
         tables[1] = Table(tables[1].title, tables[1].columns,
                           [("127.0.0.1:8080", "TCP", "LISTEN", "321", "worker", "worker-00.service")], "ok")
         return tables
@@ -319,6 +336,7 @@ def main():
             home = Path(temporary) / "home"
             modules = browser_fixture(home)
             with (patch.object(files.pwd, "getpwuid", return_value=SimpleNamespace(pw_dir=str(home))),
+                  patch("core.process_control.target", return_value=(123, 1, 2, 3, "lac-sample")),
                   patch.dict(MODULES, modules), patch.object(soc, "scan", return_value=(0, 0)),
                   patch("web.app.service_boot_states", return_value={"worker-health.service": "disabled"}),
                   patch("core.handover.system.services", modules["services"][2])):

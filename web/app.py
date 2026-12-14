@@ -18,6 +18,7 @@ from flask import Flask, abort, g, jsonify, redirect, render_template, request, 
 from core import activity, audit, auth, files, file_tools, firewall, handover, management, practical, soc, soc_monitor, soc_response, telemetry
 from core.modules import GUIDE, MODULES
 from core import system
+from core import process_control
 from core.system import service_boot_states, JOURNAL_WINDOWS, PRIORITIES, ReadError, journal, run_result
 from web.settings import port, require_unprivileged, state_directory
 from web.learning import CATEGORIES, LABS, LESSONS, LESSON_COMMANDS, WORK_RECORD
@@ -426,7 +427,7 @@ def create_app(config=None):
                         all_identities = True
                         choices = collect()[0]
             elif module == "logs":
-                tables = journal(unit, priority, keyword, window)
+                tables = journal(unit, priority, keyword, window, request.args.get("boot", ""), request.args.get("kernel") == "1")
             elif collect:
                 tables = collect()
         except ValueError as exc:
@@ -446,6 +447,7 @@ def create_app(config=None):
             module=module, description=lab.description, overview=overview,
             root_volume=next((row for row in tables[0].rows if len(row) >= 6 and row[-1] == "/"), None)
             if module == "dashboard" and tables else None,
+            eligible_pids=process_control.eligible(tables[0].rows) if module == "processes" and tables else (),
             tables=tables, query=query, selected=selected, choices=choices,
             all_identities=all_identities, selection_key=selection_key, unit=unit, priority=priority,
             management_url=(url_for("manage", operation=management.MODULE_ACTIONS[module][0])
@@ -459,7 +461,7 @@ def create_app(config=None):
             collector=soc_monitor.health(app.config["AUDIT_DB"]) if module == "dashboard" else None,
             guide=WEB_GUIDE, error=error,
             refresh_url=url_for("page", module=module, **{
-                key: request.args[key] for key in ("q", "user", "group", "unit", "priority", "keyword", "window", "scope")
+                key: request.args[key] for key in ("q", "user", "group", "unit", "priority", "keyword", "window", "scope", "boot", "kernel")
                 if key in request.args
             }) if module != "guide" else None,
         ), 400 if error else 200
@@ -804,7 +806,7 @@ def create_app(config=None):
             return render_management(action, "감사 기록을 저장할 수 없습니다.", 503)
         session["system_preview"] = {
             "entry": entry, "action": action, "values": values,
-            "identity": list(prepared.file_identity) if prepared.file_identity is not None else None,
+            "identity": list(prepared.target_identity) if prepared.target_identity is not None else None,
         }
         return render_management(action, prepared=prepared, review=entry, values=values)
 
@@ -822,7 +824,7 @@ def create_app(config=None):
             prepared = management.plan(action, values)
             expected_identity = tuple(review["identity"]) if review["identity"] is not None else None
             saved = audit.lookup(database, entry)
-            if not saved or saved[2] != prepared.command or expected_identity != prepared.file_identity:
+            if not saved or saved[2] != prepared.command or expected_identity != prepared.target_identity:
                 return render_management(action, "대상 상태가 바뀌었습니다. 미리보기를 다시 생성하세요.", 409,
                                          values=values)
             attempt = audit.begin_apply(database, entry)
@@ -841,7 +843,7 @@ def create_app(config=None):
         except (OSError, ValueError) as exc:
             outcome = f"실패 · {exc}"
         verification = None
-        if action in management.FILE_MUTATIONS and not outcome.startswith("실패"):
+        if (action in management.FILE_MUTATIONS or action == "process-term") and not outcome.startswith("실패"):
             verification = {"output": outcome, "returncode": None,
                             "verified": outcome.startswith("실제 변경 완료")}
         if action in management.MODULE_ACTIONS["services"] and outcome.startswith("실제 변경 완료"):

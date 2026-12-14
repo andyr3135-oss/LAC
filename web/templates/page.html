@@ -51,6 +51,14 @@
   {% elif module == "logs" %}
     <form class="controls" method="get" action="{{ url_for('page', module=module) }}">
       <label>서비스 <input name="unit" maxlength="128" value="{{ unit }}" placeholder="ssh.service"></label>
+      <label>부팅 범위 <select name="boot">
+        {% for value, label in [('', '전체 부팅'), ('0', '이번 부팅'), ('-1', '이전 부팅')] %}
+        <option value="{{ value }}" {% if request.args.get('boot') == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select></label>
+      <label>로그 종류 <select name="kernel"><option value="">전체</option>
+        <option value="1" {% if request.args.get('kernel') == '1' %}selected{% endif %}>커널만</option>
+      </select></label>
       <label>최소 심각도 <select name="priority"><option value="">전체</option>
       {% for level in priorities %}<option {% if level == priority %}selected{% endif %}>{{ level }}</option>{% endfor %}
       </select></label>
@@ -79,11 +87,12 @@
   {% block page_intro %}{% endblock %}
 
   {% for table in (tables|reverse if module == "processes" else tables) %}
+    {% set tasks = module == "processes" and table.columns[0] == "PID" %}
     {% set sockets = module == "processes" and table.columns[0] == "로컬 주소:포트" %}
     {% set tools = module == "packages" and table.title == "운영 도구" %}
     {% set filterable = not tools and module in ("processes", "network", "dashboard", "storage", "packages") %}
     {% set state_column = {"processes": 2}.get(module) %}
-    {% set name_column = 0 if sockets else {"accounts": 0, "groups": 0, "processes": 5, "dashboard": 0}.get(module) %}
+    {% set name_column = 0 if sockets else {"accounts": 0, "groups": 0, "dashboard": 0}.get(module) %}
     {% if module == "network" and table.columns[0] == "이름" %}{% set name_column = 0 %}{% endif %}
     {% set numeric_columns = (3,) if sockets else {"dashboard": (1, 2, 3, 4), "processes": (3, 4)}.get(module, ()) %}
     {% set group_details = module == "groups" and loop.first and table.state == "ok" %}
@@ -122,13 +131,14 @@
         <thead><tr>{% for heading in table.columns %}
           <th scope="col"{% if loop.index0 in numeric_columns %} class="numeric-value"{% endif %}{% if module == "processes" %} data-sort="{{ 'number' if loop.index0 in ((3,) if sockets else (0, 3, 4)) else 'text' }}"{% if loop.index0 == name_column %} aria-sort="ascending"{% endif %}{% endif %}>{{ heading }}</th>
         {% endfor %}
-          {% if tools or group_members or user_memberships %}<th scope="col" class="member-action">관리</th>{% endif %}
+          {% if tasks or tools or group_members or user_memberships %}<th scope="col" class="member-action">관리</th>{% endif %}
         </tr></thead>
         <tbody>
         {% for row in (table.rows|sort(attribute=name_column) if name_column is not none else table.rows) %}
           <tr{% if state_column is not none and row|length > state_column %} data-row-state="{{ row[state_column] }}"{% endif %}>{% for value in row %}
             <td{% if module == "logs" %} class="log-line"{% elif module == "processes" and loop.index0 in (0, 5) %} class="technical-value"{% elif loop.index0 in numeric_columns %} class="numeric-value"{% endif %}>
-            {% if sockets and loop.last and value != "—" %}
+            {%- if module == "logs" %}{{ value }}
+            {%- elif sockets and loop.last and value != "—" %}
               <a href="{{ url_for('page', module='services', unit=value) }}">{{ value }}</a>
             {% elif loop.first and table.title == "그룹 소속" and value != "이름 미확인" %}
               <a href="{{ url_for('page', module='groups', group=value) }}">{{ value }}</a>
@@ -136,11 +146,15 @@
               <a href="{{ url_for('page', module='accounts', user=value) }}">{{ value }}</a>
             {% elif loop.index0 == state_column or module == "network" and table.columns[loop.index0] == "상태" %}
               {{ ui.status(value, {"active": "ok", "failed": "error", "activating": "warning", "deactivating": "warning", "up": "ok", "down": "warning", "listen": "ok"}.get(value|lower, "neutral")) }}
-            {% else %}{{ value }}{% endif %}
+            {% else %}{{ value }}{% endif -%}
             </td>
           {% endfor %}
           {% for column in table.columns[row|length:] %}<td>—</td>{% endfor %}
-          {% if tools %}
+          {% if tasks %}
+            <td class="member-action">{% if row[0] in eligible_pids %}
+              <a class="remove-link" data-drawer-link href="{{ url_for('manage', operation='process-term', pid=row[0]) }}" aria-label="{{ row[5] }} PID {{ row[0] }} 종료 요청">종료 요청</a>
+            {% else %}—{% endif %}</td>
+          {% elif tools %}
             {% set installed = row[1] != "미설치" %}
             <td class="member-action"><a data-drawer-link class="{{ 'remove-link' if installed else '' }}"
               href="{{ url_for('manage', operation='package-remove' if installed else 'package-install', package=row[0]) }}"

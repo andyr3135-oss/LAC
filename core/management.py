@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
-from core import files, privilege
+from core import files, privilege, process_control
 from core.activity import observe
 from core.files import owned_file
 from core.system import ACCOUNT_COLUMNS, ReadError, accounts, groups, run, run_result, table
@@ -20,6 +20,7 @@ SYSTEMCTL = "/usr/bin/systemctl"
 MANAGED_PACKAGES = ("btop", "htop", "iotop", "jq", "ncdu", "rsync", "sysstat", "tmux", "tree", "unzip", "zip")
 
 FIELDS = {
+    "pid": ("프로세스 ID", "PID"),
     "user": ("사용자 이름", "student01"),
     "group": ("그룹 이름", "lab"),
     "new_group": ("새 그룹 이름", "lab2"),
@@ -34,6 +35,7 @@ FIELDS = {
 }
 
 ACTIONS = {
+    "process-term": ("프로세스 종료 요청", ("pid",)),
     "user-add": ("사용자 추가", ("user",)),
     "user-delete": ("사용자 제거", ("user",)),
     "group-add": ("그룹 추가", ("group",)),
@@ -72,7 +74,7 @@ class Plan:
     args: tuple
     verify: tuple
     note: str = ""
-    file_identity: tuple | None = None
+    target_identity: tuple | None = None
 
     @property
     def command(self):
@@ -84,7 +86,7 @@ class Plan:
 
     @property
     def requires_admin(self):
-        return self.file_identity is None
+        return self.target_identity is None
 
 
 def identity_name(raw):
@@ -213,6 +215,12 @@ def network_plan(action, values):
 
 
 def plan(action, values):
+    if action == "process-term":
+        pid = values["pid"]
+        identity = process_control.target(pid)
+        return Plan(("kill", "-TERM", pid), ("ps", "-p", pid),
+                    f"{identity[-1]} · 저장하지 않은 작업이 손실될 수 있습니다. 강제 종료하지 않습니다.",
+                    identity)
     if action in MODULE_ACTIONS["network"]:
         return network_plan(action, values)
     if action in MODULE_ACTIONS["services"]:
@@ -304,13 +312,15 @@ def plan(action, values):
 
 
 def execute(prepared, values):
+    if prepared.args[0] == "kill":
+        return process_control.terminate(prepared.target_identity)
     if prepared.args[0] in ("mv", "rm", "rmdir"):
-        if files.mutate(values["path"], values.get("new_name"), prepared.file_identity):
+        if files.mutate(values["path"], values.get("new_name"), prepared.target_identity):
             return "실제 변경 완료 · 변경 결과 확인"
         return "결과 미확인 · 현재 폴더를 다시 확인하세요."
     if not prepared.requires_admin:
         with observe("source", "chmod() · " + prepared.command), owned_file(values["path"]) as (fd, info):
-            if (info.st_dev, info.st_ino, stat.S_IMODE(info.st_mode)) != prepared.file_identity:
+            if (info.st_dev, info.st_ino, stat.S_IMODE(info.st_mode)) != prepared.target_identity:
                 raise ValueError("파일이나 권한이 바뀌었습니다. 미리보기를 다시 생성하세요.")
             # An O_PATH descriptor pins the verified file, including files with mode 000.
             os.chmod(f"/proc/self/fd/{fd}", int(values["mode"], 8))
