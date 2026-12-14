@@ -29,7 +29,9 @@ WEB_LABELS = {
     "manage": "시스템 설정",
     "soc": "침해 대응 SOC",
     "files": "파일 탐색기",
-    "protection": "암호화·압축·백업",
+    "protection": "암호화",
+    "file-backup": "백업",
+    "file-compression": "압축",
     "learn": "학습 모드",
 }
 
@@ -40,7 +42,7 @@ def menu_name(key):
 
 WEB_NAVIGATION = (
     ("인프라", ("dashboard", "services", "processes", "network", "storage", "packages")),
-    ("접근 및 보안", ("accounts", "groups", "firewall", "soc", "files", "protection", "manage")),
+    ("접근 및 보안", ("accounts", "groups", "firewall", "soc", "files", "protection", "file-backup", "file-compression", "manage")),
     ("운영 기록", ("logs", "audit")),
 )
 PRIMARY_MODULES = frozenset(key for _, keys in WEB_NAVIGATION for key in keys)
@@ -520,8 +522,10 @@ def create_app(config=None):
             created=request.method == "GET" and session.pop("files_created", None) == relative,
         ), status
 
-    @app.route("/protection", methods=["GET", "POST"])
-    def file_operations():
+    @app.route("/protection", defaults={"module": "protection"}, methods=["GET", "POST"])
+    @app.route("/file-backup", defaults={"module": "file-backup"}, methods=["GET", "POST"])
+    @app.route("/file-compression", defaults={"module": "file-compression"}, methods=["GET", "POST"])
+    def file_operations(module="protection"):
         db = app.config["AUDIT_DB"]
         folder = request.form.get("path", request.args.get("path", ""))
         names = request.form.getlist("file") or request.args.getlist("file")
@@ -541,8 +545,9 @@ def create_app(config=None):
                     abort(400)
                 file_tools.cancel(db, request.form.get("job", type=int))
                 audit.record_outcome(db, "예약 백업", "예약 삭제 · 기존 백업 보존")
-                return redirect(url_for("file_operations", path=folder), code=303)
-            jobs = file_tools.schedules(db)
+                return redirect(url_for("file_operations", module="file-backup", path=folder), code=303)
+            if module == "file-backup":
+                jobs = file_tools.schedules(db)
             if names:
                 data = file_tools.read(folder, names)
                 digest = file_tools.hashes(data)
@@ -560,7 +565,7 @@ def create_app(config=None):
                 elif request.method == "POST":
                     if action == "schedule":
                         file_tools.schedule(db, folder, names, request.form.get("clock", ""))
-                        destination = url_for("file_operations", path=folder)
+                        destination = url_for("file_operations", module="file-backup", path=folder)
                     else:
                         password = request.form.get("password", "")
                         if action in ("encrypt", "gpg") and password != request.form.get("repeat"):
@@ -570,14 +575,14 @@ def create_app(config=None):
                     session.pop("file_preview", None)
                     audit.record_outcome(db, file_tools.ACTIONS[action], f"완료 · 파일 {len(names)}개")
                     return redirect(destination, code=303)
-                if request.method == "POST" and not action and len(names) == 1 and names[0].lower().endswith((".zip", ".tar", ".tar.gz", ".tar.xz")):
+                if module != "protection" and not action and len(names) == 1 and names[0].lower().endswith((".zip", ".tar", ".tar.gz", ".tar.xz")):
                     members = list(file_tools.contents(names[0], data[names[0]]))
         except (OSError, ValueError, sqlite3.Error) as exc:
             error = str(exc) if isinstance(exc, ValueError) else "파일 접근 또는 기록 저장 실패 · 결과 폴더와 예약을 확인하세요."
             status = 400 if isinstance(exc, ValueError) else 503
             if action in file_tools.ACTIONS and status == 400:
                 audit.record_outcome(db, file_tools.ACTIONS[action], "실패 · 입력 또는 파일 확인 필요")
-        return render_template("file_tools.html", module="files", folder=folder, digest=digest,
+        return render_template("file_tools.html", module=module, folder=folder, digest=digest,
                                members=members, jobs=jobs, token=token, message=message, error=error), status
 
     @app.get("/files/tree")

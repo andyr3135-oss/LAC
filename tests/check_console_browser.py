@@ -19,7 +19,7 @@ from web.app import MODULES, create_app
 
 ORIGIN = "http://localhost"
 VIEWPORTS = ((1920, 1080), (1440, 900), (1280, 720), (1200, 700))
-PAGES = ("/soc", "/storage", "/packages", "/services", "/files", "/protection", "/processes", "/network", "/accounts", "/groups", "/accounts?user=root", "/groups?group=root", "/firewall",
+PAGES = ("/soc", "/storage", "/packages", "/services", "/files", "/protection", "/file-backup", "/file-compression", "/processes", "/network", "/accounts", "/groups", "/accounts?user=root", "/groups?group=root", "/firewall",
          "/logs", "/audit", "/manage")
 
 
@@ -128,13 +128,16 @@ def capture(browser, app, output, expect):
                         expect(page.locator("[data-folder-tree] a").nth(1)).to_be_visible()
                         page.locator('[name="file"]').first.check()
                         assert contrast(page, ".file-workspace .surface-heading h2", ".file-workspace") >= 4.5
-                    elif path == "/protection":
-                        expect(page.get_by_role("heading", name="암호화·압축·백업")).to_be_visible()
+                    elif path in ("/protection", "/file-backup", "/file-compression"):
+                        title, panel = {"/protection": ("암호화", "암호화 및 복호화"),
+                                        "/file-backup": ("백업", "매일 백업"),
+                                        "/file-compression": ("압축", "압축 및 해제")}[path]
+                        expect(page.locator(".rail-link[aria-current]")).to_have_text(title)
                         page.locator('[name="path"]').fill("")
                         page.locator('[name="file"]').fill("deployment-plan.md")
                         page.get_by_role("button", name="파일 불러오기").click()
-                        expect(page.get_by_role("heading", name="무결성 검사")).to_be_visible()
-                        page.screenshot(path=output / f"tools-{theme}-{width}x{height}.png")
+                        expect(page.get_by_role("heading", name=panel)).to_be_visible()
+                        page.screenshot(path=output / f"tools-{path[1:]}-{theme}-{width}x{height}.png")
                     slug = urlsplit(path).path.strip("/").replace("/", "-")
                     page.screenshot(path=output / f"{slug}-{theme}-{width}x{height}.png")
                 assert not errors, errors
@@ -308,7 +311,7 @@ def main():
         @app.before_request
         def prevent_system_changes():
             # Management previews write only to the temporary audit database.
-            if request.method == "POST" and request.path not in ("/manage", "/soc", "/protection"):
+            if request.method == "POST" and request.path not in ("/manage", "/soc", "/protection", "/file-backup", "/file-compression"):
                 abort(403)
 
         browser = playwright.chromium.launch()

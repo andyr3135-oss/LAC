@@ -7,6 +7,7 @@ from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from core import audit, files, file_tools as tools
 from web.app import create_app
@@ -100,3 +101,26 @@ class FileToolTests(unittest.TestCase):
         self.assertNotIn(password.encode(), self.db.read_bytes())
         self.assertNotIn(password, str(response.headers))
         self.assertEqual(len(list(self.home.glob("Encrypted-*/archive.lac"))), 1)
+
+    def test_separate_file_menus(self):
+        client = create_app({"TESTING": True, "AUDIT_DB": self.db}).test_client()
+        explorer = client.get("/files").get_data(as_text=True)
+        panels = {"/protection": "암호화 및 복호화", "/file-backup": "매일 백업",
+                  "/file-compression": "압축 및 해제"}
+        for url, title in panels.items():
+            with self.subTest(url=url):
+                self.assertIn(f'formaction="{url}"', explorer)
+                start = client.get(url).get_data(as_text=True)
+                self.assertIn(f'href="{url}" aria-label=', start)
+                self.assertIn('method="post"', start.split('홈 기준 경로<input')[0].rsplit('<form', 1)[1])
+                with client.session_transaction() as session:
+                    form = dict(csrf=session["csrf"], file="image.bin")
+                preview = client.post(url, data=form).get_data(as_text=True)
+                for panel in panels.values():
+                    self.assertEqual(panel in preview, panel == title)
+                if url != "/protection":
+                    action = "schedule" if url == "/file-backup" else "tar"
+                    result = client.post(url, data=dict(form, action=action, confirm="yes", clock="22:00"))
+                    self.assertEqual(result.status_code, 303)
+                    if action == "schedule":
+                        self.assertEqual(urlsplit(result.location).path, url)
