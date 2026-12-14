@@ -17,9 +17,10 @@
 | Logs | Journal·키워드·시간·심각도·서비스 | 해당 없음 | 실제 Journal 접근 상태 확인, 필터 인수 검증은 모의 |
 | Packages | 설치 목록·버전·아키텍처 | 운영 도구 11종 설치·제거 요청 | 조회·미리보기 확인. 실제 설치·제거 미검증 |
 | Storage | 블록 장치·파일시스템·마운트 용량 | 없음 | 일반 마운트 관리 미구현 |
-| Compression | 폴더의 실제 파일 | 멀티 파일 ZIP | 실제 ZIP 생성 후 내용·CRC 검증. 범용 해제 미구현 |
-| Scheduler · Encryption · Backup · Integrity | 운영 화면 없음 | 없음 | 일반 관리 미구현 |
-| Command Guide | 기능별 명령 설명·복사 | 해당 없음 | 템플릿과 JS 확인. 브라우저 클립보드 미검증 |
+| Compression | 선택 파일과 압축 내용 | ZIP·TAR·TAR.GZ·TAR.XZ 생성 및 복원 | 일반 파일 20개·합계 16 MiB, 하위 경로 미지원 |
+| Encryption | 실제 파일 | AES-256-GCM 및 GPG로 ZIP 보호·복호화 | LAC 생성 파일 왕복 검증. 디스크 암호화 미지원 |
+| Backup · Scheduler | 예약 목록·최근 결과 | 수동 ZIP 및 서버 내 일일 백업 예약·삭제 | 7회 한정. 범용 cron 편집 미지원 |
+| Integrity | SHA-256 | 선택 파일 해시와 기준값 비교 | 폴더 기준선 추적 미지원 |
 | Audit | 미리보기·결과·실행 상세 | 서버가 기록 | 실제 chmod의 내부 API·stat·출력·종료 코드·소요 시간 확인. 다른 작업의 자동 검증은 부분 지원 |
 
 한/영 전환, 범용 작업 레지스트리, 전용 권한 헬퍼, Web Terminal은 미구현이다. Textual TUI는 유지했으며, 패키지 미설치로 탐색 테스트는 건너뛰었다.

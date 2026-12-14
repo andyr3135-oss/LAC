@@ -628,3 +628,13 @@ dialog::backdrop { background: rgb(4 4 8 / .60); }
   .shift-check { flex-basis: 100%; }
   .workspace-sections { gap: 8px; }
 }
+
+.file-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-block: 16px; }
+.file-actions > section { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
+.file-actions p { color: var(--muted); line-height: 1.6; }
+.file-actions form { margin-top: auto; }
+.file-actions label { overflow-wrap: anywhere; }
+.file-toolbar { flex-wrap: wrap; }
+.file-actions label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 880px) { .file-actions { grid-template-columns: minmax(0, 1fr); } }
+.file-actions .page-actions { flex-wrap: wrap; }

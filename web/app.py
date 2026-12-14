@@ -15,7 +15,7 @@ from time import monotonic
 
 from flask import Flask, abort, g, jsonify, redirect, render_template, request, send_file, session, url_for
 
-from core import activity, audit, auth, files, firewall, handover, management, practical, soc, soc_monitor, soc_response, telemetry
+from core import activity, audit, auth, files, file_tools, firewall, handover, management, practical, soc, soc_monitor, soc_response, telemetry
 from core.modules import GUIDE, MODULES
 from core import system
 from core.system import service_boot_states, JOURNAL_WINDOWS, PRIORITIES, ReadError, journal, run_result
@@ -518,6 +518,66 @@ def create_app(config=None):
             token=session.setdefault("csrf", secrets.token_hex(24)), error=error,
             created=request.method == "GET" and session.pop("files_created", None) == relative,
         ), status
+
+    @app.route("/files/tools", methods=["GET", "POST"])
+    def file_operations():
+        db = app.config["AUDIT_DB"]
+        folder = request.form.get("path", request.args.get("path", ""))
+        names = request.form.getlist("file")
+        action = request.form.get("action", "")
+        token = session.setdefault("csrf", secrets.token_hex(24))
+        if request.method == "POST" and (not valid_csrf() or request.remote_addr not in ("127.0.0.1", "::1")):
+            abort(403)
+        message = error = None
+        digest = {}
+        members = []
+        status = 200
+        jobs = []
+        try:
+            files.validate_path(folder)
+            if action == "cancel":
+                if request.form.get("confirm") != "yes":
+                    abort(400)
+                file_tools.cancel(db, request.form.get("job", type=int))
+                audit.record_outcome(db, "예약 백업", "예약 삭제 · 기존 백업 보존")
+                return redirect(url_for("file_operations", path=folder), code=303)
+            jobs = file_tools.schedules(db)
+            if request.method == "POST":
+                data = file_tools.read(folder, names)
+                digest = file_tools.hashes(data)
+                fingerprint = sha256(json.dumps([folder, digest]).encode()).hexdigest()
+                if not action:
+                    session["file_preview"] = fingerprint
+                elif (action not in file_tools.ACTIONS or request.form.get("confirm") != "yes"
+                      or fingerprint != session.get("file_preview")):
+                    digest = {}
+                    raise ValueError("선택이나 내용이 바뀌었습니다. 파일 탐색기에서 다시 선택하세요.")
+                elif action == "compare":
+                    expected = request.form.get("expected", "").strip().lower()
+                    message = "SHA-256 일치" if expected in digest.values() else "SHA-256 불일치"
+                    audit.record_outcome(db, file_tools.ACTIONS[action], message)
+                else:
+                    if action == "schedule":
+                        file_tools.schedule(db, folder, names, request.form.get("clock", ""))
+                        destination = url_for("file_operations", path=folder)
+                    else:
+                        password = request.form.get("password", "")
+                        if action in ("encrypt", "gpg") and password != request.form.get("repeat"):
+                            raise ValueError("두 암호가 일치하지 않습니다.")
+                        result = file_tools.execute(action, folder, data, password)
+                        destination = url_for("browse_files", path=result)
+                    session.pop("file_preview", None)
+                    audit.record_outcome(db, file_tools.ACTIONS[action], f"완료 · 파일 {len(names)}개")
+                    return redirect(destination, code=303)
+                if not action and len(names) == 1 and names[0].lower().endswith((".zip", ".tar", ".tar.gz", ".tar.xz")):
+                    members = list(file_tools.contents(names[0], data[names[0]]))
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            error = str(exc) if isinstance(exc, ValueError) else "파일 접근 또는 기록 저장 실패 · 결과 폴더와 예약을 확인하세요."
+            status = 400 if isinstance(exc, ValueError) else 503
+            if action in file_tools.ACTIONS and status == 400:
+                audit.record_outcome(db, file_tools.ACTIONS[action], "실패 · 입력 또는 파일 확인 필요")
+        return render_template("file_tools.html", module="files", folder=folder, digest=digest,
+                               members=members, jobs=jobs, token=token, message=message, error=error), status
 
     @app.get("/files/tree")
     def file_tree():

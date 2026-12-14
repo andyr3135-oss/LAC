@@ -25,6 +25,8 @@
     }
     const included = selected.filter(row => check(row).name === "file");
     if (zip) zip.disabled = !included.length || included.length > 20;
+    const tools = workspace.querySelector("[data-file-tools]");
+    if (tools) tools.disabled = !included.length || included.length !== selected.length || included.length > 20;
     output.textContent = selected.length ? `${selected.length}개 선택` : `${rows.length}개 항목`;
     const single = selected.length === 1 ? selected[0] : null;
     inspector.hidden = !single;
@@ -200,5 +202,6 @@
   const rootChildren = document.createElement("div");
   tree.append(rootChildren);
   loadFolders(rootChildren, "");
+  window.addEventListener("pageshow", () => requestAnimationFrame(updateSelection));
   updateSelection();
 })();

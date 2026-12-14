@@ -128,6 +128,15 @@ def capture(browser, app, output, expect):
                         expect(page.locator("[data-folder-tree] a").nth(1)).to_be_visible()
                         page.locator('[name="file"]').first.check()
                         assert contrast(page, ".file-workspace .surface-heading h2", ".file-workspace") >= 4.5
+                        page.locator("[data-file-tools]").click()
+                        expect(page.get_by_role("heading", name="무결성 검사")).to_be_visible()
+                        check_layout(page)
+                        page.screenshot(path=output / f"tools-{theme}-{width}x{height}.png")
+                        page.locator('[name="expected"]').fill("0" * 64)
+                        page.get_by_role("button", name="해시 비교").click()
+                        expect(page.get_by_text("SHA-256 불일치", exact=True)).to_be_visible()
+                        page.get_by_role("link", name="파일 탐색기로 돌아가기").click()
+                        expect(page.locator("[data-file-tools]")).to_be_disabled()
                     slug = urlsplit(path).path.strip("/").replace("/", "-")
                     page.screenshot(path=output / f"{slug}-{theme}-{width}x{height}.png")
                 assert not errors, errors
@@ -301,7 +310,7 @@ def main():
         @app.before_request
         def prevent_system_changes():
             # Management previews write only to the temporary audit database.
-            if request.method == "POST" and request.path not in ("/manage", "/soc"):
+            if request.method == "POST" and request.path not in ("/manage", "/soc", "/files/tools"):
                 abort(403)
 
         browser = playwright.chromium.launch()

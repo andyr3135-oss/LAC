@@ -1,0 +1,77 @@
+{% extends "enterprise.html" %}
+{% block heading %}
+<header class="view-heading">
+  <div><h1>{{ '파일 보호 및 복원' if digest else '백업 예약 관리' }}</h1>
+  <p>홈{% if folder %} / {{ folder }}{% endif %} · 원본은 유지하고 같은 위치의 새 폴더에 저장합니다.</p></div>
+  <a class="quiet-button" href="{{ url_for('browse_files', path=folder) }}">파일 탐색기로 돌아가기</a>
+</header>
+{% endblock %}
+{% macro fields() %}
+<input type="hidden" name="csrf" value="{{ token }}">
+<input type="hidden" name="path" value="{{ folder }}">
+{% for name in digest %}<input type="hidden" name="file" value="{{ name }}">{% endfor %}
+{% endmacro %}
+{% block content %}
+{% if message %}<p class="notice {{ 'error' if '불일치' in message else 'success' }}" role="status">{{ message }}</p>{% endif %}
+{% if digest %}
+<section class="surface data-panel">
+  <div class="surface-heading"><h2>선택한 파일 {{ digest|length }}개</h2><span>최대 20개 · 합계 16 MiB</span></div>
+  <div class="table-scroll tall-table"><table class="data-grid"><thead><tr><th>이름</th><th>SHA-256</th></tr></thead>
+  <tbody>{% for name, value in digest.items() %}<tr><td>{{ name }}</td><td><code>{{ value }}</code></td></tr>{% endfor %}</tbody></table></div>
+  {% if members %}<p>압축 내용 · {{ members|join(' · ') }}</p>{% endif %}
+</section>
+<div class="file-actions">
+<section class="surface data-panel">
+  <h2>압축 및 백업</h2>
+  <p>압축 후 원본과 대조합니다. 폴더가 없는 일반 파일 묶음만 복원할 수 있습니다.</p>
+  <form class="change-form" method="post">{{ fields() }}
+    <label>작업<select name="action"><option value="backup">ZIP 백업 만들기</option>
+    {% for kind in ('tar', 'tar.gz', 'tar.xz') %}<option value="{{ kind }}">{{ kind|upper }} 백업 만들기</option>{% endfor %}
+    {% if digest|length == 1 %}<option value="restore">압축 해제 · 복원</option>{% endif %}</select></label>
+    <label><input type="checkbox" name="confirm" value="yes" required> 새 폴더에 저장합니다.</label>
+    <button type="submit" class="primary-button">실행</button>
+  </form>
+</section>
+<section class="surface data-panel">
+  <h2>암호화 및 복호화</h2>
+  <p>ZIP을 AES-256-GCM(.lac) 또는 GPG(.zip.gpg)로 보호합니다. 암호를 잃으면 복구할 수 없습니다.</p>
+  <form class="change-form" method="post">{{ fields() }}
+    <label>암호<input type="password" name="password" minlength="12" maxlength="256" autocomplete="new-password" placeholder="12자 이상" required></label>
+    <label>암호 확인<input type="password" name="repeat" maxlength="256" autocomplete="new-password" placeholder="암호화할 때만 입력"></label>
+    <label><input type="checkbox" name="confirm" value="yes" required> 새 폴더에 저장합니다.</label>
+    <div class="page-actions"><button type="submit" name="action" value="encrypt" class="primary-button">AES 암호화</button>
+    <button type="submit" name="action" value="gpg" class="quiet-button">GPG 암호화</button>
+    {% if digest|length == 1 %}<button type="submit" name="action" value="decrypt" class="quiet-button">복호화</button>{% endif %}</div>
+  </form>
+</section>
+<section class="surface data-panel">
+  <h2>매일 백업</h2>
+  <p>서버 현지 시각 기준 7회 · 선택 경로의 최신 내용을 암호화 없이 ZIP으로 저장합니다. LAC가 꺼져 있으면 재시작 후 한 번 실행합니다.</p>
+  <form class="change-form" method="post">{{ fields() }}
+    <label>실행 시각<input type="time" name="clock" required></label>
+    <label><input type="checkbox" name="confirm" value="yes" required> 자동 저장을 허용합니다.</label>
+    <button type="submit" name="action" value="schedule" class="primary-button">백업 예약</button>
+  </form>
+</section>
+<section class="surface data-panel">
+  <h2>무결성 검사</h2><p>신뢰하는 SHA-256 값과 일치하는 파일이 선택 목록에 있는지 확인합니다.</p>
+  <form class="change-form" method="post">{{ fields() }}<input type="hidden" name="confirm" value="yes">
+    <label>기준 해시<input name="expected" required pattern="[a-fA-F0-9]{64}" placeholder="16진수 64자"></label>
+    <button type="submit" class="quiet-button" name="action" value="compare">해시 비교</button>
+  </form>
+</section>
+</div>
+{% endif %}
+<section class="surface data-panel">
+<div class="surface-heading"><h2>백업 예약</h2><span>활성 예약 최대 5개</span></div>
+{% if jobs %}
+<div class="table-scroll"><table class="data-grid"><thead><tr><th>홈 기준 경로</th><th>다음 실행</th><th>남은 횟수</th><th>최근 결과</th><th>관리</th></tr></thead>
+<tbody>{% for id, path, names, due, left, result in jobs %}
+<tr><td>{{ path or '홈' }} / {{ names|join(', ') }}</td><td>{{ due if left else '종료' }}</td><td>{{ left }}</td>
+<td>{% if result.startswith('Backup-') or '/Backup-' in result %}<a href="{{ url_for('browse_files', path=result) }}">{{ result }}</a>{% else %}{{ result }}{% endif %}</td>
+<td><form method="post"><input type="hidden" name="csrf" value="{{ token }}"><input type="hidden" name="job" value="{{ id }}">
+<label><input type="checkbox" name="confirm" value="yes" required> 확인</label> <button class="quiet-button" name="action" value="cancel">예약 삭제</button></form></td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}<p>등록된 예약이 없습니다. 파일 탐색기에서 파일을 선택한 뒤 ‘암호화 · 압축 · 백업’을 누르세요.</p>{% endif %}
+</section>
+{% endblock %}

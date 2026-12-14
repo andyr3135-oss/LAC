@@ -2,7 +2,10 @@
 {% block heading %}
 <header class="view-heading">
   <div><h1>파일 탐색기</h1><p>홈 디렉터리의 파일과 폴더를 관리합니다.</p></div>
+  <div class="page-actions">
+  <a class="quiet-button" href="{{ url_for('file_operations', path=folder) }}">백업 예약 관리</a>
   {% if file_controls %}<button class="primary-button" type="button" data-open-create form="file-create">{{ enterprise.icon('plus') }} 새 항목</button>{% endif %}
+  </div>
 </header>
 {% endblock %}
 {% block content %}
@@ -34,7 +37,8 @@
       </div>
       {% if entries %}<label class="select-all"><input type="checkbox" data-file-select-all> 전체 선택</label>{% endif %}
       <output data-selection-count aria-live="polite">{{ entries|length }}개 항목</output>
-      {% if entries %}<button class="quiet-button zip-button" type="submit" form="selection-archive" data-file-zip title="소유한 파일 최대 20개 · 총 16 MiB">{{ enterprise.icon('download') }} ZIP 다운로드</button>{% endif %}
+      {% if entries %}<button class="quiet-button zip-button" type="submit" form="selection-archive" data-file-zip title="소유한 파일 최대 20개 · 총 16 MiB">{{ enterprise.icon('download') }} ZIP 다운로드</button>
+      <button class="primary-button" type="submit" form="selection-archive" formaction="{{ url_for('file_operations') }}" data-file-tools>암호화 · 압축 · 백업</button>{% endif %}
     </div>
     <div class="results-scroll file-scroll" tabindex="0" role="region" aria-label="홈 파일 목록">
       {% if entries %}
@@ -102,7 +106,8 @@
 </div>
 {% if file_controls %}
 <dialog class="console-dialog create-dialog" data-create-dialog aria-labelledby="create-title">
-  <header class="drawer-header"><h2 id="create-title">새 항목</h2><form method="dialog"><button class="icon-button" aria-label="닫기">{{ enterprise.icon('close') }}</button></form></header>
+  <header class="drawer-header"><h2 id="create-title">새 항목</h2><form method="dialog"><button class="icon-button" aria-label="닫기">{{ enterprise.icon('close') }}</button></form>
+</header>
   <form id="file-create" class="change-form" method="post" action="{{ url_for('browse_files') }}">
     <input type="hidden" name="csrf" value="{{ token }}">
     <input type="hidden" name="path" value="{{ folder }}">
