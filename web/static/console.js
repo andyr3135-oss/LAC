@@ -171,6 +171,7 @@
     confirm.showModal();
   }, true);
   confirm.addEventListener("close", () => {
+    if (confirm.open) return; // Ignore a queued close after the dialog has reopened.
     const request = pending;
     pending = null;
     if (!request?.form.isConnected) return;

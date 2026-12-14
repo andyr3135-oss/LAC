@@ -299,11 +299,25 @@ def network():
     ]
 
 
+def socket_owners():
+    rows = []
+    for line in run("ss", "-H", "-lntup", "--cgroup").splitlines():
+        protocol, state, _, _, address, _, *extra = line.split(maxsplit=6)
+        details = extra[0] if extra else ""
+        group = re.search(r"(?:^|\s)cgroup:/system\.slice/(?:[^/\s]+/)*?([\w][\w.@:-]*\.service)(?:/|\s|$)", details)
+        unit = group[1] if group else "—"
+        owners = re.findall(r'\("([^"]*)",pid=(\d+),fd=\d+\)', details)
+        for name, pid in dict.fromkeys(owners or [("소유자 미확인", "—")]):
+            rows.append((address, protocol.upper(), state, pid, name, unit))
+    return rows
+
+
 def processes():
     return [table("프로세스 · CPU 사용량 상위 150개", ("PID", "사용자", "상태", "CPU %", "MEM %", "이름"),
                   lambda: [line.split(maxsplit=5) for line in run(
                       "ps", "-eo", "pid=,user:20=,stat=,pcpu=,pmem=,comm=", "--sort=-pcpu"
-                  ).splitlines()[:150]])]
+                  ).splitlines()[:150]]),
+            table("수신 포트와 서비스", ("로컬 주소:포트", "프로토콜", "상태", "PID", "프로세스", "서비스"), socket_owners)]
 
 
 def services():

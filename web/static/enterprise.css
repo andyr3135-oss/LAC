@@ -68,7 +68,9 @@ input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; a
 .rail-brand a { display: flex; align-items: center; gap: 12px; padding: 4px; min-width: 0; }
 .brand-sign { display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 32px; border-radius: 8px; background: var(--primary); color: var(--on-primary); }
 .brand-copy { display: grid; min-width: 0; white-space: nowrap; }
-.brand-copy strong { font-size: 14px; font-weight: 650; letter-spacing: -.025em; }
+.brand-sign .ui-icon { width: 28px; height: 28px; }
+.brand-copy small { letter-spacing: -.045em; }
+.brand-copy strong { font-size: 17px; font-weight: 650; letter-spacing: -.025em; }
 .brand-copy small, .rail-host { color: var(--muted); font-size: 12px; }
 .rail-nav { overflow: auto; }
 .rail-group { display: grid; gap: 4px; padding-bottom: 20px; }

@@ -5,15 +5,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090B">
-  <title>로그인 | Linux Admin Center</title>
+  <title>로그인 | LAC</title>
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='enterprise.css') }}">
 </head>
 <body class="auth-page">
   <main class="auth-main">
     <section class="panel" aria-labelledby="login-title">
-      <span class="brand-sign">{{ enterprise.icon('brand') }}</span>
-      <h1 id="login-title">Linux Admin Center</h1>
+      <span class="brand-sign">{{ enterprise.icon('lac') }}</span>
+      <h1 id="login-title">LAC</h1>
       {% if setup_required %}
       <p class="notice" role="status">로컬 터미널에서 <code>python -m web.setup</code>을 실행해 관리자 암호를 설정한 뒤 서버를 다시 시작하세요.</p>
       {% else %}

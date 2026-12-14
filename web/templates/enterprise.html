@@ -7,7 +7,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090B">
-  <title>{{ labels[module] }} | Linux Admin Center</title>
+  <title>{{ labels[module] }} | LAC</title>
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='enterprise.css') }}">
 </head>
@@ -16,7 +16,7 @@
   <div class="console-shell">
     <aside class="rail" id="console-rail">
       <div class="rail-brand">
-        <a href="{{ url_for('page') }}" title="Linux Admin Center"><span class="brand-sign">{{ enterprise.icon('brand') }}</span><span class="brand-copy"><strong>Linux Admin Center</strong><small>로컬 워크스페이스</small></span></a>
+        <a href="{{ url_for('page') }}" title="LAC"><span class="brand-sign">{{ enterprise.icon('lac') }}</span><span class="brand-copy"><strong>LAC</strong><small>Linux Administration Center</small></span></a>
       </div>
       <nav class="rail-nav" aria-label="관리 메뉴">
         {% for section, keys in navigation %}

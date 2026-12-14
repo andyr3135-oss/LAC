@@ -13,7 +13,7 @@ from uuid import UUID
 from core import files, privilege
 from core.activity import observe
 from core.files import owned_file
-from core.system import ACCOUNT_COLUMNS, ReadError, accounts, groups, run, table
+from core.system import ACCOUNT_COLUMNS, ReadError, accounts, groups, run, run_result, table
 
 NMCLI = "/usr/bin/nmcli"
 SYSTEMCTL = "/usr/bin/systemctl"
@@ -217,7 +217,7 @@ def plan(action, values):
         if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@:-]{0,119}\.service", unit):
             raise ValueError("서비스 이름을 name.service 형식으로 입력하세요.")
         return Plan((SYSTEMCTL, action.removeprefix("service-"), unit),
-                    (SYSTEMCTL, "status", "--no-pager", unit))
+                    (SYSTEMCTL, "show", "--property=ActiveState", "--value", unit))
     if action in ("package-install", "package-remove"):
         package = values.get("package")
         if package not in LAB_PACKAGES:
@@ -320,3 +320,17 @@ def execute(prepared, values):
                 return "결과 미확인 · 패키지 변경 후 설치 상태가 예상과 다릅니다."
             return f"실제 변경 완료 · {'설치 버전 ' + version if status == 'installed' else '설치되지 않음'}"
     return "실제 변경 완료 · 아래 명령으로 결과를 확인하세요."
+
+
+def verify_service(prepared):
+    expected = "inactive" if prepared.args[1] == "stop" else "active"
+    try:
+        result = run_result(*prepared.verify)
+        state = result.output.strip()
+        verification = {"output": state, "returncode": result.returncode, "verified": state == expected}
+        outcome = (f"실제 변경 완료 · 서비스 상태 {state}" if state == expected
+                   else f"결과 미확인 · 기대 상태 {expected}, 관측 상태 {state or '알 수 없음'}")
+    except ReadError as exc:
+        verification = {"output": str(exc), "returncode": exc.returncode, "verified": False}
+        outcome = "결과 미확인 · 서비스 상태를 조회할 수 없습니다."
+    return outcome, verification

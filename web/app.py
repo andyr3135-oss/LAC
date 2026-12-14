@@ -752,6 +752,8 @@ def create_app(config=None):
         if action in management.FILE_MUTATIONS and not outcome.startswith("실패"):
             verification = {"output": outcome, "returncode": None,
                             "verified": outcome.startswith("실제 변경 완료")}
+        if action in management.MODULE_ACTIONS["services"] and outcome.startswith("실제 변경 완료"):
+            outcome, verification = management.verify_service(prepared)
         if action == "permissions" and outcome.startswith("실제 변경 완료"):
             try:
                 result = run_result(*prepared.verify)

@@ -78,12 +78,13 @@
 
   {% block page_intro %}{% endblock %}
 
-  {% for table in tables %}
+  {% for table in (tables|reverse if module == "processes" else tables) %}
+    {% set sockets = module == "processes" and table.columns[0] == "로컬 주소:포트" %}
     {% set filterable = module in ("processes", "network", "dashboard") %}
     {% set state_column = {"processes": 2}.get(module) %}
-    {% set name_column = {"accounts": 0, "groups": 0, "processes": 5, "dashboard": 0}.get(module) %}
+    {% set name_column = 0 if sockets else {"accounts": 0, "groups": 0, "processes": 5, "dashboard": 0}.get(module) %}
     {% if module == "network" and table.columns[0] == "이름" %}{% set name_column = 0 %}{% endif %}
-    {% set numeric_columns = {"dashboard": (1, 2, 3, 4), "processes": (3, 4)}.get(module, ()) %}
+    {% set numeric_columns = (3,) if sockets else {"dashboard": (1, 2, 3, 4), "processes": (3, 4)}.get(module, ()) %}
     {% set group_details = module == "groups" and loop.first and table.state == "ok" %}
     {% set user_details = module == "accounts" and loop.first and table.state == "ok" %}
     {% set group_members = module == "groups" and table.title == "보조 그룹 소속 계정" %}
@@ -118,7 +119,7 @@
       <div class="table-scroll{% if module in ('logs', 'processes', 'dashboard', 'network') %} tall-table{% endif %}"
            tabindex="0" role="region" aria-label="{{ table.title }}"><table class="data-grid resource-grid" aria-label="{{ table.title }}">
         <thead><tr>{% for heading in table.columns %}
-          <th scope="col"{% if loop.index0 in numeric_columns %} class="numeric-value"{% endif %}{% if module == "processes" %} data-sort="{{ 'number' if loop.index0 in (0, 3, 4) else 'text' }}"{% if loop.index0 == name_column %} aria-sort="ascending"{% endif %}{% endif %}>{{ heading }}</th>
+          <th scope="col"{% if loop.index0 in numeric_columns %} class="numeric-value"{% endif %}{% if module == "processes" %} data-sort="{{ 'number' if loop.index0 in ((3,) if sockets else (0, 3, 4)) else 'text' }}"{% if loop.index0 == name_column %} aria-sort="ascending"{% endif %}{% endif %}>{{ heading }}</th>
         {% endfor %}
           {% if group_members or user_memberships %}<th scope="col" class="member-action">관리</th>{% endif %}
         </tr></thead>
@@ -126,7 +127,9 @@
         {% for row in (table.rows|sort(attribute=name_column) if name_column is not none else table.rows) %}
           <tr{% if state_column is not none and row|length > state_column %} data-row-state="{{ row[state_column] }}"{% endif %}>{% for value in row %}
             <td{% if module == "logs" %} class="log-line"{% elif module == "processes" and loop.index0 in (0, 5) %} class="technical-value"{% elif loop.index0 in numeric_columns %} class="numeric-value"{% endif %}>
-            {% if loop.first and table.title == "그룹 소속" and value != "이름 미확인" %}
+            {% if sockets and loop.last and value != "—" %}
+              <a href="{{ url_for('page', module='services', unit=value) }}">{{ value }}</a>
+            {% elif loop.first and table.title == "그룹 소속" and value != "이름 미확인" %}
               <a href="{{ url_for('page', module='groups', group=value) }}">{{ value }}</a>
             {% elif loop.first and module == "groups" and table.title in ("기본 그룹 소속 계정", "보조 그룹 소속 계정") and row[1] != "—" %}
               <a href="{{ url_for('page', module='accounts', user=value) }}">{{ value }}</a>

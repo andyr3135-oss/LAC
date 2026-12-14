@@ -61,7 +61,7 @@ def session(browser, app, theme, width, height):
             return
         path = url.path + ("?" + url.query if url.query else "")
         headers = {key: value for key, value in route.request.headers.items() if key != "cookie"}
-        response = client.open(path, method=route.request.method, data=route.request.post_data_buffer, headers=headers)
+        response = client.open(path, method=route.request.method, data=route.request.post_data_buffer, headers=headers, follow_redirects=True)
         route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.get_data())
 
     context.route("**/*", handle)
@@ -156,11 +156,14 @@ def exercise(browser, app, output, expect):
         search.press("Enter")
         expect(page).to_have_url(ORIGIN + "/processes")
         expect(page.locator("html")).to_have_attribute("data-theme", "light")
-        page.locator("[data-table-query]").fill("lac-no-result-8b956")
-        expect(page.locator("[data-table-empty]")).to_be_visible()
-        page.locator("[data-table-query]").clear()
-        expect(page.locator("[data-table-empty]")).to_be_hidden()
+        page.locator("[data-table-query]").last.fill("lac-no-result-8b956")
+        expect(page.locator("[data-table-empty]").last).to_be_visible()
+        page.locator("[data-table-query]").last.clear()
+        expect(page.locator("[data-table-empty]").last).to_be_hidden()
 
+        page.get_by_role("link", name="worker-00.service").click()
+        expect(page.locator('[data-service-value="name"]')).to_have_text("worker-00.service")
+        page.goto(ORIGIN + "/processes")
         cli = page.locator(".workspace-cli summary")
         cli.focus()
         page.keyboard.press("Enter")
@@ -265,7 +268,13 @@ def browser_fixture(home):
         *((f"worker-{index:02}.service", "loaded", "active", "running", "Background worker") for index in range(24)),
     ]
     source = Table("systemd 테스트 유닛", ("Unit", "Load", "Active", "Sub", "설명"), rows, "ok")
-    return {"services": (*service[:2], lambda: [source])}
+    processes = MODULES["processes"]
+    def sample_processes():
+        tables = processes[2]()
+        tables[1] = Table(tables[1].title, tables[1].columns,
+                          [("127.0.0.1:8080", "TCP", "LISTEN", "321", "worker", "worker-00.service")], "ok")
+        return tables
+    return {"services": (*service[:2], lambda: [source]), "processes": (*processes[:2], sample_processes)}
 
 
 def main():

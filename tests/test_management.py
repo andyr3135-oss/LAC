@@ -15,6 +15,27 @@ PROFILE = "a1b2c3d4-e5f6-4b1b-8a8a-0123456789ab"
 
 
 class ManagementPlanTests(unittest.TestCase):
+    def test_listener_visibility_and_shared_socket(self):
+        sample = (
+            'tcp LISTEN 0 128 [::]:8080 [::]:* users:(("app",pid=21,fd=3),("app",pid=22,fd=3)) cgroup:/system.slice/app.service\n'
+            'udp UNCONN 0 0 *:5353 *:* cgroup:/user.slice/user-1000.slice/user@1000.service/app.slice/test.service'
+        )
+        with patch.object(system, "run", return_value=sample):
+            rows = system.socket_owners()
+        self.assertEqual([row[3] for row in rows], ["21", "22", "—"])
+        self.assertEqual(rows[0][-1], "app.service")
+        self.assertEqual(rows[2][-1], "—")
+
+    def test_service_readback(self):
+        for operation, state, verified in [("restart", "active", True), ("stop", "inactive", True),
+                                           ("start", "failed", False)]:
+            plan = management.plan("service-" + operation, {"unit": "lac-test.service"})
+            result = system.CommandResult(plan.verify, state + "\n", 0)
+            with patch.object(management, "run_result", return_value=result) as read:
+                _, details = management.verify_service(plan)
+            read.assert_called_once_with(*plan.verify)
+            self.assertEqual(details["verified"], verified)
+
     def test_account_group_and_service_plans(self):
         with patch.object(management, "account", return_value=SimpleNamespace(pw_uid=1001, pw_gid=2000)), \
              patch.object(management, "group", return_value=SimpleNamespace(gr_gid=2100)):
