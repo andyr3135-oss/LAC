@@ -19,8 +19,8 @@ from web.app import MODULES, create_app
 
 ORIGIN = "http://localhost"
 VIEWPORTS = ((1920, 1080), (1440, 900), (1280, 720), (1200, 700))
-PAGES = ("/soc", "/learn/soc", "/learn/soc/response", "/services", "/files", "/processes", "/network", "/accounts", "/groups", "/accounts?user=root", "/groups?group=root", "/firewall",
-         "/logs", "/audit", "/guide", "/manage", "/learn", "/learn/logs", "/project-lab")
+PAGES = ("/soc", "/storage", "/packages", "/services", "/files", "/processes", "/network", "/accounts", "/groups", "/accounts?user=root", "/groups?group=root", "/firewall",
+         "/logs", "/audit", "/manage")
 
 
 def check_layout(page):
@@ -98,13 +98,14 @@ def capture(browser, app, output, expect):
                         expect(page.get_by_label("조사 범위")).to_have_value("urgent")
                         page.get_by_text("지금 분석", exact=True).click()
                         expect(page.get_by_role("status").filter(has_text="최근 분석 결과")).to_be_visible()
-                    elif path == "/learn/soc":
-                        page.get_by_role("link", name="후속 로그인", exact=True).click()
-                        expect(page.locator(".soc-timeline li")).to_have_count(6)
-                        expect(page.get_by_text("우선 조사", exact=True)).to_be_visible()
-                    elif path == "/learn/soc/response":
-                        page.get_by_role("link", name="검증", exact=True).click()
-                        expect(page.locator(".soc-flow .observed")).to_have_count(10)
+                    elif path == "/packages":
+                        page.locator("[data-table-query]").fill("dpkg")
+                        page.locator('a[aria-label^="tree "]').click()
+                        expect(page.locator('#work-drawer select[name="package"]')).to_have_value("tree")
+                        page.locator("#work-drawer").get_by_role("button", name="변경 내용 확인").click()
+                        expect(page.locator("#work-drawer .change-summary")).to_contain_text("tree")
+                    elif path == "/storage":
+                        expect(page.locator('table[aria-label="블록 장치"]')).to_be_visible()
                     elif path == "/firewall":
                         page.get_by_text("방화벽 규칙 추가", exact=True).first.click()
                         form = page.locator("#work-drawer form.controls").first

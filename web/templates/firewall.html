@@ -74,8 +74,8 @@
         <button class="danger-button">관리자 인증 후 적용</button>
       </form>
       {% endif %}
-      <p>터미널에서 UFW 규칙 및 활성 상태 확인 (관리자 권한 필요)</p>
-      <pre><code>{{ verification }}</code></pre>
+      <a class="button secondary" href="{{ url_for('page', module='firewall', inspect=1, _anchor='firewall-rules') }}">현재 정책 확인</a>
+      <details class="selection-search"><summary>정책 조회 명령</summary><pre><code>{{ verification }}</code></pre></details>
       {% if drawer_request %}<a href="{{ url_for('page', module='firewall') }}" data-drawer-link>새 규칙 작성</a>{% endif %}
     </section>
   {% endif %}

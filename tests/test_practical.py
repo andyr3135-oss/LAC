@@ -17,7 +17,7 @@ class PracticeWebTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.database = Path(tmp.name) / "audit.sqlite3"
-        self.app = create_app({"TESTING": True, "AUDIT_DB": self.database, "ADMIN_LIVE": False})
+        self.app = create_app({"TESTING": True, "ARCHIVE_TESTS": True, "AUDIT_DB": self.database, "ADMIN_LIVE": False})
         self.client = self.app.test_client()
         self.headers = {"X-LAC-Drawer": "1"}
 

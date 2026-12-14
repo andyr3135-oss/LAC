@@ -103,7 +103,7 @@
       {% elif field == 'package' %}
         <select name="package" required>
           <option value="">패키지 선택</option>
-          {% for name in lab_packages %}
+          {% for name in managed_packages %}
           <option value="{{ name }}"{% if values.get('package') == name %} selected{% endif %}>{{ name }}</option>
           {% endfor %}
         </select>

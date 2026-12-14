@@ -90,7 +90,7 @@ class SocTests(TestCase):
     def test_visual_response_example_isolated(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "live.sqlite3"
-            client = create_app({"TESTING": True, "AUDIT_DB": path}).test_client()
+            client = create_app({"TESTING": True, "ARCHIVE_TESTS": True, "AUDIT_DB": path}).test_client()
             for step in range(5):
                 with patch("core.soc_response.system.run", side_effect=AssertionError):
                     result = client.get(f"/learn/soc/response?step={step}")

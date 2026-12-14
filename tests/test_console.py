@@ -159,7 +159,7 @@ class WebTests(unittest.TestCase):
 
     def test_routes_and_korean_ui(self):
         for route in ("/", "/dashboard", "/accounts?q=roo", "/accounts?user=root", "/network",
-                      "/processes", "/services", "/logs", "/guide", "/firewall", "/static/console.css"):
+                      "/processes", "/services", "/logs", "/packages", "/storage", "/firewall", "/static/console.css"):
             with self.subTest(route=route):
                 with self.client.get(route) as response:
                     self.assertEqual(response.status_code, 200)
@@ -205,7 +205,10 @@ class WebTests(unittest.TestCase):
         self.assertIn('data-state="empty"', self.client.get(
             "/groups?group=lac-nonexistent-group").get_data(as_text=True))
         self.assertNotIn("그룹 레코드의 구성원", self.client.get("/accounts").get_data(as_text=True))
-        self.assertIn('data-module="groups"', self.client.get("/learn").get_data(as_text=True))
+        for path in ("/learn", "/learn/soc", "/guide", "/project-lab", "/practice/storage", "/compression"):
+            self.assertEqual(self.client.get(path).status_code, 404)
+        self.assertNotIn("학습 모드", detail)
+        self.assertEqual(self.client.post("/practice/storage").status_code, 404)
 
     def test_logs_validate_and_escape(self):
         for query in ("unit=--help", "priority=unknown"):
@@ -229,9 +232,7 @@ class WebTests(unittest.TestCase):
         self.assertIn('data-kind="source"', dashboard)
         self.assertIn("/proc/meminfo", dashboard)
         self.assertIn("df -hP", dashboard)
-        guide = self.client.get("/guide").get_data(as_text=True)
-        self.assertIn("이 요청에서 실행한 Linux 명령이 없습니다.", guide)
-        self.assertNotIn('data-kind="command"', guide)
+
 
     def test_firewall_accepted_once_without_command_and_invalid_rejected(self):
         html = self.client.get("/firewall").get_data(as_text=True)

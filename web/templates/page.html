@@ -80,7 +80,8 @@
 
   {% for table in (tables|reverse if module == "processes" else tables) %}
     {% set sockets = module == "processes" and table.columns[0] == "로컬 주소:포트" %}
-    {% set filterable = module in ("processes", "network", "dashboard") %}
+    {% set tools = module == "packages" and table.title == "운영 도구" %}
+    {% set filterable = not tools and module in ("processes", "network", "dashboard", "storage", "packages") %}
     {% set state_column = {"processes": 2}.get(module) %}
     {% set name_column = 0 if sockets else {"accounts": 0, "groups": 0, "processes": 5, "dashboard": 0}.get(module) %}
     {% if module == "network" and table.columns[0] == "이름" %}{% set name_column = 0 %}{% endif %}
@@ -116,12 +117,12 @@
       </div>
       {% endif %}
       {% if table.state == "ok" %}
-      <div class="table-scroll{% if module in ('logs', 'processes', 'dashboard', 'network') %} tall-table{% endif %}"
+      <div class="table-scroll{% if module in ('logs', 'processes', 'dashboard', 'network', 'storage', 'packages') %} tall-table{% endif %}"
            tabindex="0" role="region" aria-label="{{ table.title }}"><table class="data-grid resource-grid" aria-label="{{ table.title }}">
         <thead><tr>{% for heading in table.columns %}
           <th scope="col"{% if loop.index0 in numeric_columns %} class="numeric-value"{% endif %}{% if module == "processes" %} data-sort="{{ 'number' if loop.index0 in ((3,) if sockets else (0, 3, 4)) else 'text' }}"{% if loop.index0 == name_column %} aria-sort="ascending"{% endif %}{% endif %}>{{ heading }}</th>
         {% endfor %}
-          {% if group_members or user_memberships %}<th scope="col" class="member-action">관리</th>{% endif %}
+          {% if tools or group_members or user_memberships %}<th scope="col" class="member-action">관리</th>{% endif %}
         </tr></thead>
         <tbody>
         {% for row in (table.rows|sort(attribute=name_column) if name_column is not none else table.rows) %}
@@ -139,7 +140,12 @@
             </td>
           {% endfor %}
           {% for column in table.columns[row|length:] %}<td>—</td>{% endfor %}
-          {% if group_members %}
+          {% if tools %}
+            {% set installed = row[1] != "미설치" %}
+            <td class="member-action"><a data-drawer-link class="{{ 'remove-link' if installed else '' }}"
+              href="{{ url_for('manage', operation='package-remove' if installed else 'package-install', package=row[0]) }}"
+              aria-label="{{ row[0] }} {{ '제거' if installed else '설치' }}">{{ '제거' if installed else '설치' }}</a></td>
+          {% elif group_members %}
             <td class="member-action">{% if row[1]|int(-1) in regular_uids %}
               <a class="remove-link" data-drawer-link href="{{ url_for('manage', operation='member-remove', group=selected, user=row[0], focus='group') }}" aria-label="{{ row[0] }} 구성원 제거">제거</a>
             {% else %}—{% endif %}</td>

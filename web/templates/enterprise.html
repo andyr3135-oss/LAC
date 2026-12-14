@@ -27,7 +27,7 @@
         {% endfor %}
       </nav>
       <div class="rail-foot">
-        <a class="rail-link" href="{{ url_for('learning_mode') }}" title="학습 모드"{% if learning_active %} aria-current="{{ 'page' if module == 'learn' else 'location' }}"{% endif %}>{{ enterprise.icon('learn') }}<span>학습 모드</span></a>
+
         <div class="rail-host"><span class="host-marker"></span><span>로컬 호스트</span></div>
       </div>
     </aside>
@@ -38,7 +38,7 @@
         <div class="workspace-tools">
           <button type="button" class="quiet-button workspace-search" data-menu-open aria-label="메뉴 검색" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>{{ enterprise.icon('search') }} <span>메뉴 검색</span> <kbd>Ctrl K</kbd></button>
           <details class="workspace-cli" data-drawer-section>
-            <summary class="quiet-button" title="CLI 기록">{{ enterprise.icon('brand') }}<span data-drawer-label>CLI 기록</span></summary>
+            <summary class="quiet-button" title="실행 기록">{{ enterprise.icon('brand') }}<span data-drawer-label>실행 기록</span></summary>
             <div class="disclosure-content">{% include "cli_panel.html" %}</div>
           </details>
           <div class="theme-picker" role="group" aria-label="화면 테마" hidden>

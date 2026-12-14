@@ -192,10 +192,39 @@ def metric_rows():
 
 def dashboard():
     summary = table("시스템 상태", ("항목", "값"), metric_rows)
-    filesystems = table("파일시스템", ("장치", "전체", "사용", "가용", "사용률", "마운트"),
+    return [summary, filesystem_usage()]
+
+
+def filesystem_usage():
+    return table("파일시스템", ("장치", "전체", "사용", "가용", "사용률", "마운트"),
                         lambda: [line.split(maxsplit=5)
                                  for line in run("df", "-hP").splitlines()[1:]])
-    return [summary, filesystems]
+
+
+def storage():
+    def devices():
+        output = run("lsblk", "--json", "--list", "-e", "7", "-o", "NAME,TYPE,SIZE,FSTYPE,MOUNTPOINTS")
+        return [(disk["name"], disk["type"], disk["size"], disk["fstype"] or "—",
+                 ", ".join(filter(None, disk["mountpoints"] or [])) or "—")
+                for disk in json.loads(output)["blockdevices"]]
+
+    return [table("블록 장치", ("장치", "유형", "크기", "파일시스템", "마운트"), devices),
+            filesystem_usage()]
+
+
+def packages(managed):
+    def installed():
+        output = run("dpkg-query", "-W", "-f=${db:Status-Status}\\t${Package}\\t${Version}\\t${Architecture}\\n")
+        return [parts[1:] for line in output.splitlines()
+                if len(parts := line.split("\t")) == 4 and parts[0] == "installed"]
+
+    inventory = table("설치된 패키지", ("이름", "버전", "아키텍처"), installed)
+    if inventory.state != "ok":
+        return [inventory]
+    versions = {name: version for name, version, arch in inventory.rows}
+    tools = table("운영 도구", ("이름", "설치 버전"),
+                  lambda: [(name, versions.get(name, "미설치")) for name in managed])
+    return [tools, inventory]
 
 
 def accounts():

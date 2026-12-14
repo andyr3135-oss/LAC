@@ -17,7 +17,7 @@ from core.system import ACCOUNT_COLUMNS, ReadError, accounts, groups, run, run_r
 
 NMCLI = "/usr/bin/nmcli"
 SYSTEMCTL = "/usr/bin/systemctl"
-LAB_PACKAGES = ("cowsay", "sl", "tree")
+MANAGED_PACKAGES = ("btop", "htop", "iotop", "jq", "ncdu", "rsync", "sysstat", "tmux", "tree", "unzip", "zip")
 
 FIELDS = {
     "user": ("사용자 이름", "student01"),
@@ -30,7 +30,7 @@ FIELDS = {
     "path": ("홈 디렉터리 기준 상대 경로", "문서/example.txt"),
     "new_name": ("새 이름", "example.txt"),
     "mode": ("권한 (8진수 3자리)", "640"),
-    "package": ("실습 패키지", ""),
+    "package": ("패키지", ""),
 }
 
 ACTIONS = {
@@ -54,8 +54,8 @@ ACTIONS = {
     "service-start": ("서비스 시작", ("unit",)),
     "service-stop": ("서비스 중지", ("unit",)),
     "service-restart": ("서비스 재시작", ("unit",)),
-    "package-install": ("실습 패키지 설치", ("package",)),
-    "package-remove": ("실습 패키지 제거", ("package",)),
+    "package-install": ("패키지 설치", ("package",)),
+    "package-remove": ("패키지 제거", ("package",)),
 }
 FILE_MUTATIONS = {"file-rename", "file-delete"}
 
@@ -232,13 +232,13 @@ def plan(action, values):
                     (SYSTEMCTL, "show", "--property=ActiveState", "--value", unit))
     if action in ("package-install", "package-remove"):
         package = values.get("package")
-        if package not in LAB_PACKAGES:
-            raise ValueError("목록에서 실습 패키지를 선택하세요.")
+        if package not in MANAGED_PACKAGES:
+            raise ValueError("목록에서 패키지를 선택하세요.")
         verification = ("/usr/bin/apt-cache", "policy", package)
         if action == "package-install":
             return Plan(("/usr/bin/apt-get", "--yes", "--no-remove", "--no-install-recommends",
                          "install", "--", package), verification,
-                        "VM의 APT 저장소에서 실습 패키지와 필수 의존성을 설치합니다.")
+                        "호스트의 APT 저장소에서 패키지와 필수 의존성을 설치합니다.")
         return Plan(("/usr/bin/dpkg", "--remove", "--", package), verification,
                     "선택한 패키지만 제거 요청합니다. 다른 패키지가 사용 중이면 dpkg가 거부할 수 있습니다.")
 

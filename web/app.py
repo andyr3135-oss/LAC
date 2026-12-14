@@ -17,6 +17,7 @@ from flask import Flask, abort, g, jsonify, redirect, render_template, request, 
 
 from core import activity, audit, auth, files, firewall, handover, management, practical, soc, soc_monitor, soc_response, telemetry
 from core.modules import GUIDE, MODULES
+from core import system
 from core.system import service_boot_states, JOURNAL_WINDOWS, PRIORITIES, ReadError, journal, run_result
 from web.settings import port, require_unprivileged, state_directory
 from web.learning import CATEGORIES, LABS, LESSONS, LESSON_COMMANDS, WORK_RECORD
@@ -37,12 +38,12 @@ def menu_name(key):
 
 
 WEB_NAVIGATION = (
-    ("인프라", ("dashboard", "services", "processes", "network")),
+    ("인프라", ("dashboard", "services", "processes", "network", "storage", "packages")),
     ("접근 및 보안", ("accounts", "groups", "firewall", "soc", "files", "manage")),
-    ("운영 기록", ("logs", "audit", "guide")),
+    ("운영 기록", ("logs", "audit")),
 )
 PRIMARY_MODULES = frozenset(key for _, keys in WEB_NAVIGATION for key in keys)
-MENU_SEARCH_KEYS = sorted(WEB_LABELS, key=menu_name)
+MENU_SEARCH_KEYS = sorted(PRIMARY_MODULES, key=menu_name)
 MODULE_CARDS = sorted(
     ((key, category) for category, _, keys in CATEGORIES for key in keys),
     key=lambda item: menu_name(item[0]),
@@ -126,6 +127,12 @@ def create_app(config=None):
     def local_host_only():
         if request.host.partition(":")[0].lower() not in ("localhost", "127.0.0.1"):
             abort(400)
+        if not (app.testing and app.config.get("ARCHIVE_TESTS")):
+            if request.endpoint in {"learning_mode", "learning_module", "soc_example", "soc_response_example",
+                                    "practice", "download_practice"}:
+                abort(404)
+            if request.endpoint == "page" and request.view_args.get("module", "dashboard") not in PRIMARY_MODULES:
+                abort(404)
         g.activity_token = activity.events.set([])
         if request.endpoint in {"login", "static"} or not app.config["AUTH_ENABLED"]:
             return None
@@ -383,6 +390,14 @@ def create_app(config=None):
                 return render_template("audit.html", module=module, description=lab.description,
                                        error="감사 기록을 읽을 수 없습니다."), 503
             return render_template("audit.html", module=module, description=lab.description, history=history, audit_details=audit_details, shift_only=shift_only)
+        if module in ("storage", "packages"):
+            is_storage = module == "storage"
+            return render_template(
+                "page.html", module=module,
+                description="장치와 마운트별 용량을 확인합니다." if is_storage else
+                            "운영 도구를 설치하거나 제거하고 전체 설치 목록을 검색합니다.",
+                tables=system.storage() if is_storage else system.packages(management.MANAGED_PACKAGES),
+                refresh_url=url_for("page", module=module))
         if module in TERMINAL_LABS:
             return render_learning_module(module)
         _, _, collect = MODULES[module]
@@ -545,7 +560,7 @@ def create_app(config=None):
         if entry is not None and entry[0] == recent.get("entry"):
             activity.events.get().extend(recent.get("events", []))
         return render_template(
-            "firewall.html", module="firewall", description=LABS["firewall"].description,
+            "firewall.html", module="firewall", description="방화벽 정책을 조회하고 포트별 접근 규칙을 관리합니다.",
             drawer_title="방화벽 규칙",
             token=token, entry=entry, history=history,
             backends={"IPv4": firewall.backend("iptables"), "IPv6": firewall.backend("ip6tables")},
@@ -681,10 +696,10 @@ def create_app(config=None):
             back = (url_for("page", module=module_key, **({query_key: target} if target else {})),
                     "사용자" if focus == "user" else "그룹")
         return render_template(
-            "manage.html", module="manage", description="Ubuntu VM의 설정을 조회하고 변경합니다.",
+            "manage.html", module="manage", description="현재 호스트의 설정을 조회하고 변경합니다.",
             drawer_title=management.ACTIONS[action][0],
             action=action, actions=management.ACTIONS, service_actions=management.MODULE_ACTIONS["services"], field_labels=management.FIELDS, fields=fields,
-            lab_packages=management.LAB_PACKAGES,
+            managed_packages=management.MANAGED_PACKAGES,
             values=values, focus=focus, back=back,
             profiles=profiles, profile_error=profile_error,
             identity_options=identity_options, identity_error=identity_error, error=error,
