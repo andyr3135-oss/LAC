@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from hashlib import sha256
 import secrets
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from hmac import compare_digest
 from http.client import HTTPException
 from io import BytesIO
@@ -15,9 +15,9 @@ from time import monotonic
 
 from flask import Flask, abort, g, jsonify, redirect, render_template, request, send_file, session, url_for
 
-from core import activity, audit, auth, files, firewall, management, practical, soc, soc_monitor, soc_response, telemetry
+from core import activity, audit, auth, files, firewall, handover, management, practical, soc, soc_monitor, soc_response, telemetry
 from core.modules import GUIDE, MODULES
-from core.system import JOURNAL_WINDOWS, PRIORITIES, ReadError, journal, run_result
+from core.system import service_boot_states, JOURNAL_WINDOWS, PRIORITIES, ReadError, journal, run_result
 from web.settings import port, require_unprivileged, state_directory
 from web.learning import CATEGORIES, LABS, LESSONS, LESSON_COMMANDS, WORK_RECORD
 
@@ -134,7 +134,7 @@ def create_app(config=None):
         except sqlite3.Error:
             abort(503)
         if not authenticated:
-            if (request.endpoint in {"dashboard_metrics", "soc_health", "download_practice", "file_tree", "service_log"}
+            if (request.endpoint in {"handover_export", "dashboard_metrics", "soc_health", "download_practice", "file_tree", "service_log"}
                     or request.method != "GET" or request.headers.get("X-LAC-Drawer") == "1"):
                 abort(401)
             return redirect(url_for("login"))
@@ -195,6 +195,13 @@ def create_app(config=None):
     @app.get("/soc/health")
     def soc_health():
         return jsonify(soc_monitor.health(app.config["AUDIT_DB"]))
+
+    @app.get("/dashboard/handover.json")
+    def handover_export():
+        report = jsonify(handover.snapshot(app.config["AUDIT_DB"]))
+        report.headers["Content-Disposition"] = 'attachment; filename="lac-handover.json"'
+        report.headers["Cache-Control"] = "no-store"
+        return report
 
     @app.get("/dashboard/metrics")
     def dashboard_metrics():
@@ -362,17 +369,20 @@ def create_app(config=None):
                 if state in counts:
                     counts[state] += 1
                 units.append((name, load, active, sub, description[0] if description else "", state))
-            return render_template("services.html", module=module, source=services, units=units, counts=counts)
+            return render_template("services.html", module=module, source=services, units=units, counts=counts,
+                                   boot_states=service_boot_states())
         if module == "firewall":
             return render_firewall()
         if module == "audit":
             try:
-                history = audit.history(app.config["AUDIT_DB"])
+                shift_only = request.args.get("scope") == "shift"
+                history = (audit.shift_review(app.config["AUDIT_DB"], datetime.now(timezone.utc))
+                           if shift_only else audit.history(app.config["AUDIT_DB"]))
                 audit_details = audit.details(app.config["AUDIT_DB"], [row[0] for row in history])
             except (OSError, sqlite3.Error):
                 return render_template("audit.html", module=module, description=lab.description,
                                        error="감사 기록을 읽을 수 없습니다."), 503
-            return render_template("audit.html", module=module, description=lab.description, history=history, audit_details=audit_details)
+            return render_template("audit.html", module=module, description=lab.description, history=history, audit_details=audit_details, shift_only=shift_only)
         if module in TERMINAL_LABS:
             return render_learning_module(module)
         _, _, collect = MODULES[module]
@@ -427,6 +437,7 @@ def create_app(config=None):
             host=telemetry.host_identity() if module == "dashboard" else None,
             updated_at=datetime.now().astimezone().strftime("%H:%M:%S") if module == "dashboard" else None,
             keyword=keyword, priorities=PRIORITIES, window=window, journal_windows=JOURNAL_WINDOWS,
+            shift=handover.snapshot(app.config["AUDIT_DB"]) if module == "dashboard" else None,
             collector=soc_monitor.health(app.config["AUDIT_DB"]) if module == "dashboard" else None,
             guide=WEB_GUIDE, error=error,
             refresh_url=url_for("page", module=module, **{
@@ -672,7 +683,7 @@ def create_app(config=None):
         return render_template(
             "manage.html", module="manage", description="Ubuntu VM의 설정을 조회하고 변경합니다.",
             drawer_title=management.ACTIONS[action][0],
-            action=action, actions=management.ACTIONS, field_labels=management.FIELDS, fields=fields,
+            action=action, actions=management.ACTIONS, service_actions=management.MODULE_ACTIONS["services"], field_labels=management.FIELDS, fields=fields,
             lab_packages=management.LAB_PACKAGES,
             values=values, focus=focus, back=back,
             profiles=profiles, profile_error=profile_error,

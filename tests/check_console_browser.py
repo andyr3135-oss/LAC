@@ -84,7 +84,7 @@ def capture(browser, app, output, expect):
                 check_layout(page)
                 cards = [card.bounding_box() for card in page.locator(".monitor-metric").all()]
                 assert len(cards) == 4 and len({card["y"] for card in cards}) == 1
-                assert contrast(page, ".monitor-metric h3", ".monitor-metrics") >= 4.5
+                assert contrast(page, ".monitor-metric h3", ".monitor-metric") >= 4.5
                 assert contrast(page, ".workspace-path [aria-current]", ".workspace-bar") >= 4.5
                 page.screenshot(path=output / f"dashboard-{theme}-{width}x{height}.png")
                 for path in PAGES:
@@ -198,6 +198,15 @@ def exercise(browser, app, output, expect):
 def exercise_enterprise(browser, app, output, expect):
     with session(browser, app, "dark", 1200, 700) as context:
         page = context.new_page()
+        page.goto(ORIGIN)
+        page.locator(".shift-check").first.click()
+        expect(page.locator('[data-service-filter="failed"]')).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("[data-service-item]:visible")).to_have_count(1)
+        page.locator("[data-service-item]:visible").first.click()
+        expect(page.locator('[data-service-value="boot"]')).to_have_text("disabled")
+        page.locator('[data-service-action="service-enable"]').click()
+        expect(page.locator('#work-drawer [name="unit"]')).to_have_value("worker-health.service")
+        page.keyboard.press("Escape")
         page.goto(ORIGIN + "/services")
         expect(page.locator(".rail")).to_have_css("width", "240px")
         page.locator("[data-rail-toggle]").click()
@@ -298,7 +307,10 @@ def main():
         try:
             home = Path(temporary) / "home"
             modules = browser_fixture(home)
-            with patch.object(files.pwd, "getpwuid", return_value=SimpleNamespace(pw_dir=str(home))), patch.dict(MODULES, modules), patch.object(soc, "scan", return_value=(0, 0)):
+            with (patch.object(files.pwd, "getpwuid", return_value=SimpleNamespace(pw_dir=str(home))),
+                  patch.dict(MODULES, modules), patch.object(soc, "scan", return_value=(0, 0)),
+                  patch("web.app.service_boot_states", return_value={"worker-health.service": "disabled"}),
+                  patch("core.handover.system.services", modules["services"][2])):
                 capture(browser, app, output, expect)
                 exercise(browser, app, output, expect)
                 exercise_enterprise(browser, app, output, expect)

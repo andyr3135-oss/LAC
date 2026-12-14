@@ -48,6 +48,9 @@ ACTIONS = {
     "network-static": ("연결 프로필에 고정 IPv4 저장", ("profile", "address", "gateway")),
     "network-dhcp": ("연결 프로필을 DHCP로 변경", ("profile",)),
     "network-activate": ("연결 프로필 활성화", ("profile",)),
+    "service-enable": ("부팅 시 자동 시작 설정", ("unit",)),
+    "service-disable": ("부팅 시 자동 시작 해제", ("unit",)),
+    "service-reload": ("서비스 설정 다시 읽기", ("unit",)),
     "service-start": ("서비스 시작", ("unit",)),
     "service-stop": ("서비스 중지", ("unit",)),
     "service-restart": ("서비스 재시작", ("unit",)),
@@ -60,7 +63,7 @@ MODULE_ACTIONS = {
     "accounts": ("user-add", "user-delete", "primary-group", "member-add", "member-remove", "permissions"),
     "groups": ("group-add", "group-rename", "group-delete", "member-add", "member-remove", "primary-group"),
     "network": ("network-static", "network-dhcp", "network-activate"),
-    "services": ("service-start", "service-stop", "service-restart"),
+    "services": ("service-start", "service-stop", "service-restart", "service-reload", "service-enable", "service-disable"),
 }
 
 
@@ -216,6 +219,15 @@ def plan(action, values):
         unit = values["unit"]
         if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@:-]{0,119}\.service", unit):
             raise ValueError("서비스 이름을 name.service 형식으로 입력하세요.")
+        if action in ("service-enable", "service-disable"):
+            current = run(SYSTEMCTL, "show", "--property=UnitFileState", "--value", unit).strip()
+            if current not in ("enabled", "disabled"):
+                raise ValueError("자동 시작은 enabled 또는 disabled 상태의 서비스만 변경할 수 있습니다.")
+            if (current == "enabled") == (action == "service-enable"):
+                raise ValueError("이미 요청한 자동 시작 상태입니다.")
+            return Plan((SYSTEMCTL, action.removeprefix("service-"), unit),
+                        (SYSTEMCTL, "show", "--property=UnitFileState", "--value", unit),
+                        "부팅 시 자동 시작 설정을 변경합니다. 현재 실행 상태는 유지됩니다.")
         return Plan((SYSTEMCTL, action.removeprefix("service-"), unit),
                     (SYSTEMCTL, "show", "--property=ActiveState", "--value", unit))
     if action in ("package-install", "package-remove"):
@@ -323,7 +335,7 @@ def execute(prepared, values):
 
 
 def verify_service(prepared):
-    expected = "inactive" if prepared.args[1] == "stop" else "active"
+    expected = {"stop": "inactive", "enable": "enabled", "disable": "disabled"}.get(prepared.args[1], "active")
     try:
         result = run_result(*prepared.verify)
         state = result.output.strip()

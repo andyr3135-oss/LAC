@@ -49,6 +49,8 @@
       if (key === "active") element.dataset.tone = row.dataset.active;
     }
     for (const link of actions) {
+      if (link.dataset.serviceAction === "service-enable") link.hidden = row.dataset.boot !== "disabled";
+      if (link.dataset.serviceAction === "service-disable") link.hidden = row.dataset.boot !== "enabled";
       const url = new URL(workspace.dataset.manageUrl, location.href);
       url.searchParams.set("operation", link.dataset.serviceAction);
       url.searchParams.set("unit", row.dataset.name);
@@ -144,5 +146,8 @@
   });
 
   const requested = new URLSearchParams(location.search).get("unit");
+  if (!requested && new URLSearchParams(location.search).get("state") === "failed") {
+    workspace.querySelector('[data-service-filter="failed"]').click();
+  }
   if (requested) select(rows.find(row => row.dataset.name === requested));
 })();

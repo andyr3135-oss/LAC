@@ -2,7 +2,7 @@
 import json
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from time import time
 
@@ -86,6 +86,20 @@ def details(path, ids):
         placeholders = ", ".join("?" for _ in ids)
         rows = db.execute(f"SELECT entry, data FROM audit_details WHERE entry IN ({placeholders})", ids)
         return {entry: json.loads(data) for entry, data in rows}
+
+
+def shift_review(path, now, *, count_only=False):
+    """Apply the same UTC window to the shift summary and its drill-down."""
+    with closing(connect(path)) as db:
+        ensure_audit(db)
+        selection = "count(*)" if count_only else "id, time, action, outcome"
+        order = "" if count_only else "ORDER BY id DESC LIMIT 50"
+        cursor = db.execute(
+            f"""SELECT {selection} FROM audit WHERE time BETWEEN ? AND ?
+                AND (outcome = ? OR outcome LIKE '결과 미확인%' OR outcome LIKE '실패%') {order}""",
+            ((now - timedelta(days=1)).isoformat(timespec="seconds"), now.isoformat(timespec="seconds"), PENDING)
+        )
+        return cursor.fetchone()[0] if count_only else cursor.fetchall()
 
 
 def history(path, *, firewall_only=False):

@@ -101,6 +101,11 @@
   }
 
   function renderMetrics(sample, point) {
+    for (const meter of monitor.querySelectorAll(".resource-meter")) {
+      const value = point[meter.parentElement.dataset.resource];
+      meter.hidden = !Number.isFinite(value);
+      meter.value = value ?? 0;
+    }
     metrics.cpu.textContent = percent(point.cpu);
     metrics.cpu.title = sample.cpu ? "" : "CPU 카운터를 조회할 수 없습니다.";
     metrics.load.textContent = Number.isFinite(sample.load) ? sample.load.toFixed(2) : "—";
@@ -154,7 +159,8 @@
     const top = 12;
     const bottom = height - 25;
     const last = samples.at(-1)?.time ?? 0;
-    const duration = history;
+    const elapsed = last - (samples[0]?.time ?? last);
+    const duration = Math.min(history, Math.max(3, Math.ceil(elapsed / 3) * 3));
     const start = last - duration;
     const max = plotScale(lines);
     const x = time => left + (time - start) / duration * (right - left);
@@ -319,9 +325,32 @@
       setStatus("neutral", previous ? `갱신 일시 정지 · ${previous.clock}` : "갱신 일시 정지");
     }
   });
+  async function refreshShift() {
+    const panel = monitor.querySelector("[data-shift-panel]");
+    const clock = panel.querySelector("time");
+    if (panel.hasAttribute("aria-busy")) return;
+    panel.setAttribute("aria-busy", "true");
+    try {
+      const response = await fetch(panel.querySelector("[download]").href, {cache: "no-store"});
+      if (!response.ok) throw new Error("점검 조회 실패");
+      const report = await response.json();
+      for (const field of panel.querySelectorAll("[data-shift]")) {
+        const count = report[field.dataset.shift];
+        field.textContent = count ?? "조회 불가";
+        field.dataset.alert = count > 0 ? "yes" : "no";
+      }
+      clock.dateTime = report.observed_at;
+      clock.textContent = report.observed_at.slice(11, 16) + " 기준";
+    } catch {
+      clock.textContent = "갱신 실패 · 이전 값";
+    } finally {
+      panel.removeAttribute("aria-busy");
+    }
+  }
   document.querySelector("[data-monitor-refresh]").addEventListener("click", event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    refreshShift();
     refresh();
   });
   document.addEventListener("visibilitychange", () => {

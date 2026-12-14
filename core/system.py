@@ -320,6 +320,14 @@ def processes():
             table("수신 포트와 서비스", ("로컬 주소:포트", "프로토콜", "상태", "PID", "프로세스", "서비스"), socket_owners)]
 
 
+def service_boot_states():
+    try:
+        output = run("systemctl", "list-unit-files", "--type=service", "--no-pager", "--no-legend", "--full")
+    except ReadError:
+        return {}
+    return {fields[0]: fields[1] for line in output.splitlines() if len(fields := line.split()) >= 2}
+
+
 def services():
     return [table("systemd 서비스", ("Unit", "Load", "Active", "Sub", "설명"),
                   lambda: [line.split(maxsplit=4) for line in run(

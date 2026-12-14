@@ -40,7 +40,7 @@
       <input type="hidden" name="csrf" value="{{ token }}">
       <input type="hidden" name="entry" value="{{ review }}">
       <label><input type="checkbox" name="confirm" value="yes" required> 이 변경을 Ubuntu에 실제로 적용합니다.</label>
-      <button {% if action in ('file-delete', 'member-remove', 'user-delete', 'group-delete', 'package-remove', 'service-stop', 'service-restart') %}class="danger-button"{% endif %}>{{ "관리자 인증 후 적용" if prepared.requires_admin else "변경 적용" }}</button>
+      <button {% if action in ('file-delete', 'member-remove', 'user-delete', 'group-delete', 'package-remove', 'service-stop', 'service-restart', 'service-disable') %}class="danger-button"{% endif %}>{{ "관리자 인증 후 적용" if prepared.requires_admin else "변경 적용" }}</button>
       <a href="{{ url_for('manage', operation=action, focus=focus, user=values.get('user'), group=values.get('group')) }}" data-drawer-link>다시 선택</a>
     </form>
     {% elif drawer_request %}
@@ -64,9 +64,9 @@
   </section>
   {% endif %}
   {% if not prepared and not result %}
-  {% if action in ("service-start", "service-stop", "service-restart") %}
+  {% if action in service_actions %}
   <nav class="service-actions" aria-label="서비스 작업">
-    {% for operation in ("service-start", "service-stop", "service-restart") %}
+    {% for operation in service_actions %}
     <a class="button secondary compact" data-drawer-link href="{{ url_for('manage', operation=operation, unit=values.get('unit')) }}"{% if action == operation %} aria-current="page"{% endif %}>{{ actions[operation][0] }}</a>
     {% endfor %}
   </nav>

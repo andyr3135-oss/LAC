@@ -23,6 +23,21 @@ class UpgradeTests(unittest.TestCase):
         self.config = {"TESTING": True, "AUTH_DB": self.root / "auth.sqlite3",
                        "AUDIT_DB": self.root / "audit.sqlite3", "FIREWALL_LIVE": False}
 
+    def test_handover_uses_counts_and_preserves_unavailable_state(self):
+        audit.record_outcome(self.config["AUDIT_DB"], "private-test-command", "실패 · private-message")
+        audit.record(self.config["AUDIT_DB"], "private-preview")
+        client = create_app(self.config).test_client()
+        with patch.object(system, "services", return_value=[system.Table("units", (), [], "denied")]):
+            report = client.get("/dashboard/handover.json")
+        self.assertEqual(report.status_code, 200)
+        self.assertIsNone(report.json["failed_services"])
+        self.assertEqual(report.json["unconfirmed_24h"], 1)
+        self.assertNotIn(b"private", report.data)
+        self.assertIn("attachment", report.headers["Content-Disposition"])
+        history = client.get("/audit?scope=shift")
+        self.assertIn(b"private-test-command", history.data)
+        self.assertNotIn(b"private-preview", history.data)
+
     def test_signed_in_routes_csrf_and_revocation(self):
         password = "temporary test login credential"
         auth.initialize(self.config["AUTH_DB"], password)
@@ -30,6 +45,7 @@ class UpgradeTests(unittest.TestCase):
         client = app.test_client()
         self.assertEqual(client.get("/").status_code, 302)
         self.assertEqual(client.get("/dashboard/metrics").status_code, 401)
+        self.assertEqual(client.get("/dashboard/handover.json").status_code, 401)
         self.assertEqual(client.post("/login", data={"password": password}).status_code, 403)
         csrf = input_value(client.get("/login"), "csrf")
         self.assertEqual(client.post("/login", data={"csrf": csrf, "password": "incorrect"}).status_code, 401)

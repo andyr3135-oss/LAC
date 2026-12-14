@@ -30,7 +30,7 @@
           <thead><tr>{{ enterprise.sort_heading('서비스', 'name', initial=true) }}{{ enterprise.sort_heading('상태', 'active') }}{{ enterprise.sort_heading('세부 상태', 'sub') }}{{ enterprise.sort_heading('로드', 'load') }}</tr></thead>
           <tbody data-service-rows>
           {% for name, load, active, sub, description, state in units %}
-            <tr data-service-item data-state="{{ state }}" data-name="{{ name }}" data-description="{{ description }}" data-load="{{ load }}" data-active="{{ active }}" data-sub="{{ sub }}">
+            <tr data-service-item data-boot="{{ boot_states.get(name, '조회 불가') }}" data-state="{{ state }}" data-name="{{ name }}" data-description="{{ description }}" data-load="{{ load }}" data-active="{{ active }}" data-sub="{{ sub }}">
               <td><button class="service-row-button" type="button" data-service-select aria-pressed="false">
                 <span class="row-glyph">{{ enterprise.icon('services') }}</span>
                 <span class="row-identity"><strong title="{{ name }}">{{ name }}</strong><small title="{{ description }}">{{ description or '—' }}</small></span>
@@ -53,6 +53,7 @@
         <dl class="properties">
           <div><dt>상태</dt><dd><span class="state-pill" data-service-value="active"></span></dd></div>
           <div><dt>세부 상태</dt><dd><code data-service-value="sub"></code></dd></div>
+          <div><dt>부팅 시 시작</dt><dd><code data-service-value="boot"></code></dd></div>
           <div><dt>로드</dt><dd><code data-service-value="load"></code></dd></div>
         </dl>
         <div class="inspector-section">
@@ -61,6 +62,9 @@
             <a class="quiet-button" data-service-action="service-start" data-drawer-link>{{ enterprise.icon('play') }} 시작</a>
             <a class="quiet-button" data-service-action="service-stop" data-drawer-link>{{ enterprise.icon('stop') }} 중지</a>
             <a class="quiet-button" data-service-action="service-restart" data-drawer-link>{{ enterprise.icon('refresh') }} 재시작</a>
+            <a class="quiet-button" data-service-action="service-reload" data-drawer-link>설정 다시 읽기</a>
+            <a class="quiet-button" data-service-action="service-enable" data-drawer-link hidden>자동 시작 설정</a>
+            <a class="quiet-button" data-service-action="service-disable" data-drawer-link hidden>자동 시작 해제</a>
           </div>
         </div>
         <div class="inspector-section journal-preview">

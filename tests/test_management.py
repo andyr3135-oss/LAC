@@ -26,9 +26,21 @@ class ManagementPlanTests(unittest.TestCase):
         self.assertEqual(rows[0][-1], "app.service")
         self.assertEqual(rows[2][-1], "—")
 
+    def test_service_boot_change_is_independent_of_runtime(self):
+        for operation, before, after in [("enable", "disabled", "enabled"), ("disable", "enabled", "disabled")]:
+            with patch.object(management, "run", return_value=before):
+                plan = management.plan("service-" + operation, {"unit": "lac-test.service"})
+            self.assertEqual(plan.args, (management.SYSTEMCTL, operation, "lac-test.service"))
+            self.assertIn("--property=UnitFileState", plan.verify)
+            with patch.object(management, "run_result", return_value=system.CommandResult(plan.verify, after, 0)):
+                self.assertTrue(management.verify_service(plan)[1]["verified"])
+        for state in ("static", "masked", "enabled", ""):
+            with patch.object(management, "run", return_value=state), self.assertRaises(ValueError):
+                management.plan("service-enable", {"unit": "lac-test.service"})
+
     def test_service_readback(self):
         for operation, state, verified in [("restart", "active", True), ("stop", "inactive", True),
-                                           ("start", "failed", False)]:
+                                           ("start", "failed", False), ("reload", "active", True)]:
             plan = management.plan("service-" + operation, {"unit": "lac-test.service"})
             result = system.CommandResult(plan.verify, state + "\n", 0)
             with patch.object(management, "run_result", return_value=result) as read:

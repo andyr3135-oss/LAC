@@ -11,7 +11,7 @@
 <header class="view-heading monitor-heading">
   <div class="page-intro">
     <h1>{{ labels[module] }}</h1>
-    <p>호스트 상태와 자원 사용량을 확인합니다.</p>
+    <p>{{ host.os }} · {{ overview.rows[0][1] if host_ready else "호스트 확인 불가" }}</p>
   </div>
   <div class="page-actions monitor-actions">
     <a class="quiet-button soc-health" href="{{ url_for('security_operations') }}"
@@ -32,23 +32,35 @@
 <section class="monitor-overview" aria-labelledby="overview-title" data-monitor="{{ url_for('dashboard_metrics') }}">
   <h2 class="visually-hidden" id="overview-title">서버 자원</h2>
   {% if overview and not host_ready %}{{ ui.state_notice(overview.message, overview.state) }}{% endif %}
-  <div class="summary-strip surface monitor-metrics">
-    <article class="monitor-metric" data-resource="cpu">
+  <section class="shift-panel surface" data-shift-panel aria-labelledby="shift-title">
+    <div class="shift-title"><h2 id="shift-title">교대 점검</h2><time datetime="{{ shift.observed_at }}">{{ shift.observed_at[11:16] }} 기준</time></div>
+    {% for key, label, link in [
+      ('failed_services', '실패 서비스', url_for('page', module='services', state='failed')),
+      ('open_incidents', '미종결 사건', url_for('security_operations', scope='open')),
+      ('urgent_incidents', '우선 조사', url_for('security_operations', scope='urgent')),
+      ('unconfirmed_24h', '실패·미확인 작업 24h', url_for('page', module='audit', scope='shift'))] %}
+      <a class="shift-check" href="{{ link }}"><span>{{ label }}</span>
+        <strong data-shift="{{ key }}" data-alert="{{ 'yes' if shift[key] else 'no' }}">{{ shift[key] if shift[key] is not none else '조회 불가' }}</strong>{{ enterprise.icon('chevron') }}</a>
+    {% endfor %}
+    <a class="primary-button" href="{{ url_for('handover_export') }}" download title="지금 다시 조회한 집계와 수집 상태를 JSON으로 저장">{{ enterprise.icon('download') }} 인수인계 저장</a>
+  </section>
+  <div class="summary-strip monitor-metrics">
+    <article class="monitor-metric surface" data-resource="cpu">
       <h3><span class="stat-glyph">{{ enterprise.icon('dashboard') }}</span> CPU 사용률</h3>
-      <strong data-metric="cpu">—</strong>
+      <meter class="resource-meter" aria-hidden="true" max="100" hidden></meter><strong data-metric="cpu">—</strong>
       <p>1분 평균 부하 <span data-metric="load">{{ overview.rows[2][1].split(' / ')[0] if host_ready else '—' }}</span></p>
     </article>
-    <article class="monitor-metric" data-resource="memory">
+    <article class="monitor-metric surface" data-resource="memory">
       <h3><span class="stat-glyph">{{ enterprise.icon('services') }}</span> 메모리</h3>
-      <strong data-metric="memory">{{ memory_percent ~ '%' if host_ready else '—' }}</strong>
+      <meter class="resource-meter" aria-hidden="true" max="100" hidden></meter><strong data-metric="memory">{{ memory_percent ~ '%' if host_ready else '—' }}</strong>
       <p data-metric="memory-description">{{ memory_capacity if host_ready else '사용량 조회 대기' }}</p>
     </article>
-    <article class="monitor-metric" data-resource="disk">
+    <article class="monitor-metric surface" data-resource="disk">
       <h3><span class="stat-glyph">{{ enterprise.icon('files') }}</span> 루트 디스크</h3>
-      <strong data-metric="disk">{{ root_volume[4] if root_volume else '—' }}</strong>
+      <meter class="resource-meter" aria-hidden="true" max="100" hidden></meter><strong data-metric="disk">{{ root_volume[4] if root_volume else '—' }}</strong>
       <p data-metric="disk-description">{{ root_volume[3] ~ ' 사용 가능' if root_volume else '사용량 조회 대기' }}</p>
     </article>
-    <article class="monitor-metric" data-resource="network">
+    <article class="monitor-metric surface" data-resource="network">
       <h3><span class="stat-glyph">{{ enterprise.icon('network') }}</span> 네트워크 전송률</h3>
       <strong data-metric="network">—</strong>
       <p data-metric="network-description">전체 인터페이스 · 루프백 제외</p>
@@ -60,7 +72,7 @@
       <header class="surface-heading monitor-panel-header">
         <div>
           <h2 id="trend-title">실시간 자원 추이</h2>
-          <p>최근 60초 · 5초마다 갱신</p>
+          <p>최근 최대 60초 · 5초마다 갱신</p>
         </div>
         <div class="monitor-chart-controls" data-monitor-controls hidden>
           <div class="monitor-tabs" role="group" aria-label="그래프 항목">

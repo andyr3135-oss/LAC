@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
   {% if not error %}
+  <nav class="identity-scope" aria-label="감사 기록 범위">
+    <a class="quiet-button" href="{{ url_for('page', module='audit') }}"{% if not shift_only %} aria-current="page"{% endif %}>전체 기록</a>
+    <a class="quiet-button" href="{{ url_for('page', module='audit', scope='shift') }}"{% if shift_only %} aria-current="page"{% endif %}>최근 24시간 실패·미확인</a>
+  </nav>
   <section class="surface data-panel">
     <div class="surface-heading"><h2>관리 요청 이력</h2><span>최근 {{ history|length }}건</span></div>
     {% if history %}
@@ -16,7 +20,7 @@
         {% endfor %}</tbody>
       </table>
     </div>
-    {% else %}<p class="notice empty">저장된 감사 기록이 없습니다.</p>{% endif %}
+    {% else %}<p class="notice empty">{{ '최근 24시간 실패·미확인 기록이 없습니다.' if shift_only else '저장된 감사 기록이 없습니다.' }}</p>{% endif %}
   </section>
   {% endif %}
 {% endblock %}
