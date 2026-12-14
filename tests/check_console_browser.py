@@ -308,7 +308,7 @@ def main():
         @app.before_request
         def prevent_system_changes():
             # Management previews write only to the temporary audit database.
-            if request.method == "POST" and request.path not in ("/manage", "/soc", "/files/tools"):
+            if request.method == "POST" and request.path not in ("/manage", "/soc", "/protection"):
                 abort(403)
 
         browser = playwright.chromium.launch()
