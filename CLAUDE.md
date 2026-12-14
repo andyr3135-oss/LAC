@@ -12,3 +12,8 @@ Ubuntu에서 실제 Linux 호스트를 관리하고 GUI 작업과 CLI 명령의 
 - 실행은 `./run.sh`, 회귀 테스트는 `python3 -m unittest discover -v`, 브라우저 검증은 `python -m tests.check_console_browser`를 사용한다.
 
 상세 요구사항은 docs/REQUIREMENTS.md를 읽는다. 현재 범위와 검증 결과는 [PROJECT_STATUS.md](PROJECT_STATUS.md)와 [VERIFICATION.md](VERIFICATION.md)를 확인한다.
+
+## LAC와 포트폴리오 동기화
+- 이 호스트에서는 `scripts/lac-git`으로 Git 명령을 실행한다. 프로젝트 파일만 경로별로 스테이징한다. 홈 전체를 추가하지 않는다.
+- main 커밋은 사용자 타이머가 비공개 LAC로 전송한다. 개발 완료 시 커밋 메시지 끝에 빈 줄 뒤 `Portfolio: 공개 가능한 변경 요약`을 한 줄로 적는다. 계정·IP·비밀·로그를 넣지 않는다. 생략 시 변경 영역과 파일 수만 자동 기록한다.
+- 프로젝트 설명·기술·검증 결과가 달라지면 Portfolio-Data/projects.json도 근거에 맞게 수정하고 별도로 커밋한다. 동기화 상태는 `systemctl --user status lac-portfolio-sync.timer`로 확인한다.
