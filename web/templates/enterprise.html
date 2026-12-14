@@ -22,7 +22,15 @@
         {% for section, keys in navigation %}
         <div class="rail-group">
           <h2>{{ section }}</h2>
-          {% for key in keys %}{{ enterprise.nav(key, labels[key], module == key and not learning_active) }}{% endfor %}
+          {% for key in keys %}
+            {% if key == 'protection' %}
+              <div class="rail-subgroup{% if module == 'protection' or module == 'files' %} is-active{% endif %}" aria-label="파일 탐색기 도구">
+                {{ enterprise.nav(key, labels[key], module == key and not learning_active) }}
+              </div>
+            {% else %}
+              {{ enterprise.nav(key, labels[key], module == key and not learning_active) }}
+            {% endif %}
+          {% endfor %}
         </div>
         {% endfor %}
       </nav>

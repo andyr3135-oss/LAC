@@ -82,6 +82,10 @@ input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; a
 .brand-copy small, .rail-host { color: var(--muted); font-size: 12px; }
 .rail-nav { overflow: auto; scrollbar-width: thin; }
 .rail-group { display: grid; gap: 3px; padding-bottom: 18px; }
+.rail-subgroup { position: relative; margin-inline-start: 12px; padding-inline-start: 8px; border-inline-start: 1px solid var(--border); }
+.rail-subgroup .rail-link { min-height: 34px; padding-inline: 8px; font-size: 12px; }
+.rail-subgroup.is-active { border-inline-start-color: var(--accent-text); }
+.rail-subgroup .rail-link[aria-current="page"] { background: color-mix(in srgb, var(--selection) 62%, transparent); }
 .rail-group h2 { padding: 0 8px 4px; font-size: 11px; color: var(--muted); }
 .rail-link { min-height: 37px; display: flex; align-items: center; gap: 11px; border: 1px solid transparent; border-radius: 8px; padding: 0 10px; font-weight: 500; color: color-mix(in srgb, var(--text) 76%, var(--muted)); white-space: nowrap; transition: background var(--motion), color var(--motion); }
 .rail-link:hover { background: var(--hover); color: var(--text); }
@@ -90,6 +94,7 @@ input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; a
 .rail-host { display: flex; align-items: center; gap: 8px; padding: 12px 8px 4px; }
 .host-marker { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--success); }
 .rail-collapsed .brand-copy, .rail-collapsed .rail-link span, .rail-collapsed .rail-group h2, .rail-collapsed .rail-host span:not(.host-marker) { display: none; }
+.rail-collapsed .rail-subgroup { margin-inline-start: 0; padding-inline-start: 0; border: 0; }
 .rail-collapsed .rail-host { justify-content: center; }
 .shell-main, .workspace-path, .brand-copy { min-width: 0; }
 .workspace-bar { min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 24px; background: var(--surface); border-bottom: 1px solid var(--border); }
@@ -311,6 +316,7 @@ dialog::backdrop { background: rgb(4 4 8 / .60); }
   .rail .rail-host { justify-content: center; }
   .console-shell.rail-open .rail .brand-copy { display: grid; }
   .console-shell.rail-open .rail .rail-link span, .console-shell.rail-open .rail .rail-group h2, .console-shell.rail-open .rail .rail-host span:not(.host-marker) { display: block; }
+  .console-shell:not(.rail-open) .rail .rail-subgroup { margin-inline-start: 0; padding-inline-start: 0; border: 0; }
 }
 @media (max-width: 900px) {
   .file-workspace { grid-template-columns: 144px minmax(0, 1fr); height: auto; }
