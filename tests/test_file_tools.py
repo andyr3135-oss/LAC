@@ -80,7 +80,7 @@ class FileToolTests(unittest.TestCase):
 
     def test_web_preview_and_encryption(self):
         client = create_app({"TESTING": True, "AUDIT_DB": self.db}).test_client()
-        url = "/files/tools"
+        url = "/protection"
         self.assertEqual(client.post(url).status_code, 403)
         client.get(url)
         with client.session_transaction() as session:

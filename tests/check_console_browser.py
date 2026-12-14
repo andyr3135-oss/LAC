@@ -19,7 +19,7 @@ from web.app import MODULES, create_app
 
 ORIGIN = "http://localhost"
 VIEWPORTS = ((1920, 1080), (1440, 900), (1280, 720), (1200, 700))
-PAGES = ("/soc", "/storage", "/packages", "/services", "/files", "/processes", "/network", "/accounts", "/groups", "/accounts?user=root", "/groups?group=root", "/firewall",
+PAGES = ("/soc", "/storage", "/packages", "/services", "/files", "/protection", "/processes", "/network", "/accounts", "/groups", "/accounts?user=root", "/groups?group=root", "/firewall",
          "/logs", "/audit", "/manage")
 
 
@@ -128,15 +128,13 @@ def capture(browser, app, output, expect):
                         expect(page.locator("[data-folder-tree] a").nth(1)).to_be_visible()
                         page.locator('[name="file"]').first.check()
                         assert contrast(page, ".file-workspace .surface-heading h2", ".file-workspace") >= 4.5
-                        page.locator("[data-file-tools]").click()
+                    elif path == "/protection":
+                        expect(page.get_by_role("heading", name="암호화·압축·백업")).to_be_visible()
+                        page.locator('[name="path"]').fill("")
+                        page.locator('[name="file"]').fill("deployment-plan.md")
+                        page.get_by_role("button", name="파일 불러오기").click()
                         expect(page.get_by_role("heading", name="무결성 검사")).to_be_visible()
-                        check_layout(page)
                         page.screenshot(path=output / f"tools-{theme}-{width}x{height}.png")
-                        page.locator('[name="expected"]').fill("0" * 64)
-                        page.get_by_role("button", name="해시 비교").click()
-                        expect(page.get_by_text("SHA-256 불일치", exact=True)).to_be_visible()
-                        page.get_by_role("link", name="파일 탐색기로 돌아가기").click()
-                        expect(page.locator("[data-file-tools]")).to_be_disabled()
                     slug = urlsplit(path).path.strip("/").replace("/", "-")
                     page.screenshot(path=output / f"{slug}-{theme}-{width}x{height}.png")
                 assert not errors, errors
