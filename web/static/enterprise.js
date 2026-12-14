@@ -39,6 +39,18 @@
       outline.append(link);
     });
     outline.hidden = false;
+    const links = Array.from(outline.children);
+    function markSection() {
+      const target = headings.findIndex(heading => "#" + encodeURIComponent(heading.id) === location.hash);
+      const index = target >= 0 ? target : headings.findLastIndex(heading => heading.getBoundingClientRect().top <= 48);
+      links.forEach((link, position) => {
+        if (position === Math.max(0, index)) link.setAttribute("aria-current", "location");
+        else link.removeAttribute("aria-current");
+      });
+    }
+    markSection();
+    window.addEventListener("hashchange", markSection);
+    window.addEventListener("scroll", markSection, { passive: true });
   }
 
   window.consoleContextMenu = (dialog, trigger, event) => {

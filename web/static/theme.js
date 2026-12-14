@@ -17,7 +17,7 @@
   function updateTheme() {
     const mode = preference || (systemDark.matches ? "dark" : "light");
     root.dataset.theme = mode;
-    document.querySelector('meta[name="theme-color"]').content = mode === "dark" ? "#09090B" : "#FAFAFC";
+    document.querySelector('meta[name="theme-color"]').content = mode === "dark" ? "#121314" : "#F7F8F8";
     for (const button of buttons) {
       button.setAttribute("aria-pressed", String(button.dataset.themeChoice === mode));
     }

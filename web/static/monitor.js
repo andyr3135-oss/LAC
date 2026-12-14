@@ -101,10 +101,10 @@
   }
 
   function renderMetrics(sample, point) {
-    for (const meter of monitor.querySelectorAll(".resource-meter")) {
-      const value = point[meter.parentElement.dataset.resource];
-      meter.hidden = !Number.isFinite(value);
-      meter.value = value ?? 0;
+    for (const ring of monitor.querySelectorAll(".resource-ring")) {
+      const value = point[ring.parentElement.dataset.resource];
+      ring.toggleAttribute("hidden", !Number.isFinite(value));
+      ring.lastElementChild.setAttribute("stroke-dasharray", (value ?? 0) + " 100");
     }
     metrics.cpu.textContent = percent(point.cpu);
     metrics.cpu.title = sample.cpu ? "" : "CPU 카운터를 조회할 수 없습니다.";
@@ -194,9 +194,29 @@
       context.fillText(index === 3 ? "최근" : `−${Math.round(offset)}초`, position, height - 10);
     }
 
+    const points = samples.filter(point => point.time >= start);
+    const primary = lines[0].key;
+    const shade = context.createLinearGradient(0, top, 0, bottom);
+    shade.addColorStop(0, traceColors[0]);
+    shade.addColorStop(1, "transparent");
+    context.save();
+    context.globalAlpha = 0.16;
+    context.fillStyle = shade;
+    for (let i = 1; i < points.length; i += 1) {
+      const before = points[i - 1];
+      const after = points[i];
+      if (!Number.isFinite(before[primary]) || !Number.isFinite(after[primary])
+          || after.time - before.time > interval * 2.5) continue;
+      context.beginPath();
+      context.moveTo(x(before.time), bottom);
+      context.lineTo(x(before.time), y(before[primary]));
+      context.lineTo(x(after.time), y(after[primary]));
+      context.lineTo(x(after.time), bottom);
+      context.fill();
+    }
+    context.restore();
     let havePoints = false;
     for (const [index, { key }] of lines.entries()) {
-      const points = samples.filter(point => point.time >= start);
       context.strokeStyle = context.fillStyle = traceColors[index];
       context.lineWidth = 2;
       context.setLineDash([[], [5, 3], [2, 3]][index]);

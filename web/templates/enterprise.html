@@ -16,13 +16,13 @@
   <div class="console-shell">
     <aside class="rail" id="console-rail">
       <div class="rail-brand">
-        <a href="{{ url_for('page') }}" title="LAC"><span class="brand-sign">{{ enterprise.icon('lac') }}</span><span class="brand-copy"><strong>LAC</strong><small>Linux Administration Center</small></span></a>
+        <a href="{{ url_for('page') }}" title="LAC">{{ enterprise.product('LAC', 'Linux Administration Center', 'lac') }}</a>
       </div>
       <nav class="rail-nav" aria-label="관리 메뉴">
         {% for section, keys in navigation %}
         <div class="rail-group">
           <h2>{{ section }}</h2>
-          {% for key in keys|by_menu_name %}{{ enterprise.nav(key, labels[key], module == key and not learning_active) }}{% endfor %}
+          {% for key in keys %}{{ enterprise.nav(key, labels[key], module == key and not learning_active) }}{% endfor %}
         </div>
         {% endfor %}
       </nav>
