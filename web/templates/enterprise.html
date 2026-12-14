@@ -1,0 +1,71 @@
+{% import "components.html" as ui with context %}
+{% import "enterprise_components.html" as enterprise with context %}
+{% set learning_active = learning_view or module == 'learn' %}
+<!doctype html>
+<html lang="ko" data-shell="enterprise">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#09090B">
+  <title>{{ labels[module] }} | Linux Admin Center</title>
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='enterprise.css') }}">
+</head>
+<body class="enterprise">
+  <a class="skip-link" href="#main">본문 바로가기</a>
+  <div class="console-shell">
+    <aside class="rail" id="console-rail">
+      <div class="rail-brand">
+        <a href="{{ url_for('page') }}" title="Linux Admin Center"><span class="brand-sign">{{ enterprise.icon('brand') }}</span><span class="brand-copy"><strong>Linux Admin Center</strong><small>로컬 워크스페이스</small></span></a>
+      </div>
+      <nav class="rail-nav" aria-label="관리 메뉴">
+        {% for section, keys in navigation %}
+        <div class="rail-group">
+          <h2>{{ section }}</h2>
+          {% for key in keys|by_menu_name %}{{ enterprise.nav(key, labels[key], module == key and not learning_active) }}{% endfor %}
+        </div>
+        {% endfor %}
+      </nav>
+      <div class="rail-foot">
+        <a class="rail-link" href="{{ url_for('learning_mode') }}" title="학습 모드"{% if learning_active %} aria-current="{{ 'page' if module == 'learn' else 'location' }}"{% endif %}>{{ enterprise.icon('learn') }}<span>학습 모드</span></a>
+        <div class="rail-host"><span class="host-marker"></span><span>로컬 호스트</span></div>
+      </div>
+    </aside>
+    <div class="shell-main">
+      <header class="workspace-bar">
+        <button type="button" class="icon-button rail-toggle" data-rail-toggle aria-label="사이드바 열기 또는 접기" aria-controls="console-rail" aria-expanded="true" title="사이드바 열기 또는 접기">{{ enterprise.icon('panel') }}</button>
+        <nav class="workspace-path" aria-label="현재 위치">{% if learning_active and module != 'learn' %}<a href="{{ url_for('learning_mode') }}">학습 모드</a>{% else %}<a href="{{ url_for('page') }}">워크스페이스</a>{% endif %}{{ enterprise.icon('chevron') }}<span aria-current="page">{{ labels[module] }}</span></nav>
+        <div class="workspace-tools">
+          <button type="button" class="quiet-button workspace-search" data-menu-open aria-label="메뉴 검색" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>{{ enterprise.icon('search') }} <span>메뉴 검색</span> <kbd>Ctrl K</kbd></button>
+          <details class="workspace-cli" data-drawer-section>
+            <summary class="quiet-button" title="CLI 기록">{{ enterprise.icon('brand') }}<span data-drawer-label>CLI 기록</span></summary>
+            <div class="disclosure-content">{% include "cli_panel.html" %}</div>
+          </details>
+          <div class="theme-picker" role="group" aria-label="화면 테마" hidden>
+            <button class="icon-button" type="button" data-theme-choice="light" aria-label="라이트 테마" title="라이트 테마" aria-pressed="false">{{ enterprise.icon('sun') }}</button>
+            <button class="icon-button" type="button" data-theme-choice="dark" aria-label="다크 테마" title="다크 테마" aria-pressed="false">{{ enterprise.icon('moon') }}</button>
+          </div>
+          {% if g.lac_authenticated %}
+          <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="csrf" value="{{ session.csrf }}">
+            <button class="icon-button" type="submit" aria-label="로그아웃" title="로그아웃">{{ enterprise.icon('logout') }}</button>
+          </form>
+          {% endif %}
+        </div>
+      </header>
+      <main id="main" tabindex="-1" class="enterprise-main">
+        {% block heading %}{% endblock %}
+        <nav class="workspace-sections" aria-label="이 화면의 섹션" data-workspace-sections hidden></nav>
+        {% if error %}{{ ui.state_notice(error, "error") }}{% endif %}
+        {% block content %}{% endblock %}
+        {% block workspace_sidebar %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  {% include "console_dialogs.html" %}
+  <script src="{{ url_for('static', filename='console.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='drawer.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='enterprise.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

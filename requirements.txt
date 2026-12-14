@@ -1,0 +1,4 @@
+Flask>=3.1,<4
+textual==3.7.1
+cryptography>=42
+gunicorn>=23

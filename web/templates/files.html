@@ -1,0 +1,117 @@
+{% extends "enterprise.html" %}
+{% block heading %}
+<header class="view-heading">
+  <div><h1>파일 탐색기</h1><p>홈 디렉터리의 파일과 폴더를 관리합니다.</p></div>
+  {% if file_controls %}<button class="primary-button" type="button" data-open-create form="file-create">{{ enterprise.icon('plus') }} 새 항목</button>{% endif %}
+</header>
+{% endblock %}
+{% block content %}
+{% if created %}<p class="notice success" role="status">새 항목을 생성했습니다.</p>{% endif %}
+<div class="file-workspace surface" data-files data-path="{{ folder if file_controls else '' }}" data-tree-url="{{ url_for('file_tree') }}" data-files-url="{{ url_for('browse_files') }}">
+  <aside class="folder-rail" aria-labelledby="file-tree-title">
+    <div class="surface-heading"><h2 id="file-tree-title">폴더</h2></div>
+    <div class="folder-tree" data-folder-tree><a class="folder-root" href="{{ url_for('browse_files') }}">{{ enterprise.icon('folder') }} 홈</a></div>
+    <template data-folder-icons>{{ enterprise.icon('folder') }}</template>
+  </aside>
+  <div class="file-main">
+    <div class="surface-heading path-heading">
+      <nav class="file-breadcrumb" aria-label="폴더 경로">
+        <a href="{{ url_for('browse_files') }}" {% if not parents %}aria-current="location"{% endif %}>홈</a>
+        {% for name, path in parents %}{{ enterprise.icon('chevron') }}
+        {% if loop.last %}<span aria-current="location" title="{{ name }}">{{ name }}</span>{% else %}<a href="{{ url_for('browse_files', path=path) }}" title="{{ name }}">{{ name }}</a>{% endif %}
+        {% endfor %}
+      </nav>
+      {% if parents %}<a class="icon-button" href="{{ url_for('browse_files', path=parents[-2][1] if parents|length > 1 else '') }}" aria-label="상위 폴더" title="상위 폴더">{{ enterprise.icon('up') }}</a>{% endif %}
+    </div>
+    <form id="selection-archive" method="post" action="{{ url_for('browse_files') }}">
+      <input type="hidden" name="csrf" value="{{ token }}">
+      <input type="hidden" name="path" value="{{ folder }}">
+    </form>
+    <div class="view-toolbar file-toolbar">
+      <div class="view-switch" role="group" aria-label="파일 보기">
+        <button class="icon-button" type="button" data-file-view="list" aria-pressed="true" aria-label="목록 보기" title="목록 보기">{{ enterprise.icon('list') }}</button>
+        <button class="icon-button" type="button" data-file-view="grid" aria-pressed="false" aria-label="그리드 보기" title="그리드 보기">{{ enterprise.icon('grid') }}</button>
+      </div>
+      {% if entries %}<label class="select-all"><input type="checkbox" data-file-select-all> 전체 선택</label>{% endif %}
+      <output data-selection-count aria-live="polite">{{ entries|length }}개 항목</output>
+      {% if entries %}<button class="quiet-button zip-button" type="submit" form="selection-archive" data-file-zip title="소유한 파일 최대 20개 · 총 16 MiB">{{ enterprise.icon('download') }} ZIP 다운로드</button>{% endif %}
+    </div>
+    <div class="results-scroll file-scroll" tabindex="0" role="region" aria-label="홈 파일 목록">
+      {% if entries %}
+      <table class="data-grid file-grid" data-file-table role="table">
+        <thead role="rowgroup"><tr role="row">
+          <th scope="col" class="select-column"><span class="visually-hidden">선택</span></th>
+          <th scope="col">이름</th><th scope="col">수정 시각</th><th scope="col">크기</th><th scope="col" class="icon-column"><span class="visually-hidden">작업</span></th>
+        </tr></thead>
+        <tbody role="rowgroup">
+          {% for entry in entries %}
+          {% set path = folder ~ "/" ~ entry.name if folder else entry.name %}
+          {% set editable = entry.owner == uid and (entry.directory or entry.regular) and path|length <= 240 %}
+          {% set kind = '폴더' if entry.directory else '일반 파일' if entry.regular else '링크 또는 특수 파일' %}
+          <tr role="row" data-file-item data-name="{{ entry.name }}" data-path="{{ path }}" data-kind="{{ kind }}" data-mode="{{ entry.mode }}" data-octal="{{ entry.mode_octal }}" data-owner="{{ entry.owner }}" data-group="{{ entry.group }}" data-size="{{ entry.size if entry.size is not none else '' }}" data-modified="{{ entry.modified }}"
+              {% if editable %}data-permissions="{{ url_for('manage', operation='permissions', path=path) }}"{% endif %}
+              {% if editable and file_mutations %}data-rename="{{ url_for('manage', operation='file-rename', path=path) }}" data-delete="{{ url_for('manage', operation='file-delete', path=path) }}"{% endif %}
+              {% if entry.directory and editable %}data-folder="{{ url_for('browse_files', path=path) }}"{% endif %}>
+            <td role="cell" class="select-column"><input type="checkbox" data-file-check {% if entry.regular and editable %}name="file" value="{{ entry.name }}" form="selection-archive"{% endif %} aria-label="{{ entry.name }} 선택"></td>
+            <td role="cell" class="file-name-cell">
+              {% if entry.directory and editable %}<a class="file-name" href="{{ url_for('browse_files', path=path) }}">
+              {% else %}<button class="file-name" type="button" data-file-select>{% endif %}
+                {{ enterprise.icon('folder' if entry.directory else 'file', 'file-glyph') }}<span title="{{ entry.name }}">{{ entry.name }}</span>
+              {% if entry.directory and editable %}</a>{% else %}</button>{% endif %}
+            </td>
+            <td role="cell" class="file-date" data-file-time>{{ entry.modified|file_date }}</td>
+            <td role="cell" class="file-size"><code>{{ entry.size|file_size if entry.size is not none else '—' }}</code></td>
+            <td role="cell" class="icon-column"><button class="icon-button" type="button" data-file-menu aria-label="{{ entry.name }} 작업" title="{{ entry.name }} 작업">{{ enterprise.icon('more') }}</button></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% elif not error %}<p class="list-empty">이 폴더는 비어 있습니다.</p>{% endif %}
+    </div>
+  </div>
+  <aside class="file-inspector inspector" aria-label="파일 상세">
+    <div class="surface-heading"><h2>항목 상세</h2></div>
+    <p class="inspector-empty" data-file-placeholder>파일이나 폴더를 선택하세요.</p>
+    <div class="inspector-scroll" data-file-inspector hidden>
+      <div class="inspector-identity"><span class="inspector-glyph" data-file-detail-icon>{{ enterprise.icon('file') }}</span><div><h3 data-file-value="name"></h3><p data-file-value="kind"></p></div></div>
+      <dl class="properties">
+        <div><dt>경로</dt><dd><code data-file-value="path"></code></dd></div>
+        <div><dt>수정 시각</dt><dd data-file-value="modified"></dd></div>
+        <div><dt>크기</dt><dd data-file-value="size"></dd></div>
+        <div><dt>소유자 / 그룹</dt><dd><code data-file-value="ownership"></code></dd></div>
+        <div><dt>권한</dt><dd><code data-file-value="mode"></code><br><code data-file-value="octal"></code></dd></div>
+      </dl>
+      <div class="inspector-section">
+        <h3>작업</h3>
+        <p data-file-limitation hidden></p>
+        <div class="action-row">
+          <a class="quiet-button" data-file-action="permissions" data-drawer-link>{{ enterprise.icon('lock') }} 권한 변경</a>
+          <a class="quiet-button" data-file-action="rename" data-drawer-link>이름 변경</a>
+          <a class="quiet-button danger-link" data-file-action="delete" data-drawer-link>삭제</a>
+        </div>
+      </div>
+    </div>
+  </aside>
+  <dialog class="context-panel" data-file-context aria-label="항목 작업">
+    <a data-file-action="folder">{{ enterprise.icon('folder') }} 열기</a>
+    <a data-file-action="permissions" data-drawer-link>{{ enterprise.icon('lock') }} 권한 변경</a>
+    <a data-file-action="rename" data-drawer-link>이름 변경</a>
+    <a class="danger-link" data-file-action="delete" data-drawer-link>삭제</a>
+    <button type="button" data-file-context-select>선택 전환</button>
+  </dialog>
+</div>
+{% if file_controls %}
+<dialog class="console-dialog create-dialog" data-create-dialog aria-labelledby="create-title">
+  <header class="drawer-header"><h2 id="create-title">새 항목</h2><form method="dialog"><button class="icon-button" aria-label="닫기">{{ enterprise.icon('close') }}</button></form></header>
+  <form id="file-create" class="change-form" method="post" action="{{ url_for('browse_files') }}">
+    <input type="hidden" name="csrf" value="{{ token }}">
+    <input type="hidden" name="path" value="{{ folder }}">
+    <input type="hidden" name="intent" value="create">
+    <label>종류<select name="kind"><option value="directory">폴더</option><option value="file">빈 파일</option></select></label>
+    <label>이름<input name="name" maxlength="128" autocomplete="off" required></label>
+    <button class="primary-button" type="submit">만들기</button>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='files.js') }}" defer></script>{% endblock %}

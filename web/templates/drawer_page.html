@@ -1,0 +1,7 @@
+<div data-drawer-response data-title="{{ drawer_title }}">
+  {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+  {% block content %}{% endblock %}
+  {% if cli_events or cli_note %}
+    {% include "cli_panel.html" %}
+  {% endif %}
+</div>

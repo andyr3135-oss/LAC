@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+  {% if not error %}
+  <section class="surface data-panel">
+    <div class="surface-heading"><h2>관리 요청 이력</h2><span>최근 {{ history|length }}건</span></div>
+    {% if history %}
+    <div class="table-scroll tall-table" tabindex="0" role="region" aria-label="관리 요청 이력">
+      <table class="data-grid resource-grid">
+        <thead><tr><th scope="col">시각 (UTC)</th><th scope="col">작업</th><th scope="col">결과</th></tr></thead>
+        <tbody>{% for id, timestamp, command, outcome in history %}
+          <tr><td>{{ timestamp }}</td><td><code>{{ command }}</code></td><td>{{ outcome }}{% if id in audit_details %}
+            <details class="selection-search"><summary>실행 상세</summary>
+              {% with detail = audit_details[id] %}{% include "execution_details.html" %}{% endwith %}
+            </details>
+          {% endif %}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    </div>
+    {% else %}<p class="notice empty">저장된 감사 기록이 없습니다.</p>{% endif %}
+  </section>
+  {% endif %}
+{% endblock %}

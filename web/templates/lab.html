@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+  {% include "lab_details.html" %}
+  {% include "practice_entry.html" %}
+  {% if module in ("permissions", "compression") %}
+  <section class="panel">
+    <h2>홈 디렉터리 작업</h2>
+    <p>{{ "파일·폴더를 선택해 권한을 검토하고 변경합니다." if module == "permissions" else "홈의 실제 파일을 선택해 ZIP으로 내려받습니다." }}</p>
+    <a class="button secondary" href="{{ url_for('browse_files') }}">파일 탐색기 열기</a>
+  </section>
+  {% endif %}
+  {% if module == 'packages' %}
+  <section class="panel">
+    <h2>Ubuntu 패키지 변경</h2>
+    <p>cowsay, sl, tree를 대상으로 미리보기와 관리자 인증을 거쳐 설치 또는 제거합니다.</p>
+    <div class="detail-actions practice-actions">
+      <a class="button primary-link" data-drawer-link href="{{ url_for('manage', operation='package-install') }}">패키지 설치</a>
+      <a class="button secondary" data-drawer-link href="{{ url_for('manage', operation='package-remove') }}">패키지 제거</a>
+    </div>
+  </section>
+  {% endif %}
+  {% if module == 'storage' %}
+  <p><a href="{{ url_for('page', _anchor='filesystem') }}">대시보드에서 파일시스템 용량 확인</a></p>
+  {% endif %}
+{% endblock %}

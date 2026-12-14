@@ -1,0 +1,77 @@
+{% extends "lesson.html" %}
+
+{% macro node(slot, name, technology, purpose) %}
+<details class="project-node {{ slot }}" data-drawer-section>
+  <summary>
+    <span class="project-node-name" data-drawer-label>{{ name }}</span>
+    <span class="project-node-tech">{{ technology }}</span>
+    <span class="project-node-purpose">{{ purpose }}</span>
+  </summary>
+  <div class="disclosure-content">{{ caller() }}</div>
+</details>
+{% endmacro %}
+
+{% block lesson_overview %}
+  <figure class="panel project-architecture" aria-labelledby="architecture-title">
+    <div class="panel-head"><h2 id="architecture-title">시스템 연결 구조</h2></div>
+    <div class="project-map">
+      {% call node("project-web", "Web GUI", "Flask", "조회 · 변경 미리보기") %}
+        <p>브라우저에서 Ubuntu의 상태와 계정 정보를 확인합니다. 변경 작업은 내용을 미리 보고, 권한과 확인 조건을 충족한 경우에 적용합니다.</p>
+        <ul class="project-links">
+          <li><a href="{{ url_for('page') }}">시스템 대시보드 열기</a></li>
+          <li><a href="{{ url_for('page', module='accounts') }}">사용자 조회 열기</a></li>
+        </ul>
+      {% endcall %}
+      {% call node("project-tui", "Terminal TUI", "Textual", "키보드로 시스템 조회") %}
+        <p>Ubuntu 터미널에서 메뉴를 열고, 대시보드와 그룹 등 조회 화면을 탐색합니다. Web GUI와 같은 Python 조회 모듈을 호출합니다.</p>
+        <pre><code>python -m tui.app</code></pre>
+        <a href="{{ url_for('page', module='development-lab') }}">실행 및 검증 방법 보기</a>
+      {% endcall %}
+      <div class="project-wire project-merge" aria-hidden="true"><span class="project-wire-tip"></span></div>
+      {% call node("project-core", "공통 관리 모듈", "Python", "조회 수집 · 결과 처리") %}
+        <p>두 화면은 공통 조회 로직을 사용합니다. 웹의 변경 요청은 별도 관리 로직에서 대상과 입력을 검증하고, 실행할 작업과 확인 방법을 구성합니다.</p>
+        <ul class="learning-steps">
+          <li><code>core/system.py</code>에서 Linux의 조회 결과를 화면이 사용할 데이터로 변환합니다.</li>
+          <li><code>core/management.py</code>와 <code>core/firewall.py</code>에서 지원하는 변경 작업을 처리합니다.</li>
+        </ul>
+        <a href="{{ url_for('page', module='guide') }}">명령어 가이드 열기</a>
+      {% endcall %}
+      <div class="project-wire project-output" aria-hidden="true"><span class="project-wire-tip"></span></div>
+      {% call node("project-ubuntu", "Ubuntu VM", "Linux", "실제 시스템 데이터") %}
+        <p>계정·그룹, 시스템 자원, 네트워크와 로그는 앱이 실행 중인 Ubuntu VM에서 조회합니다.</p>
+        <p>예를 들어 그룹 화면의 기본·보조 소속을 <code>getent</code>와 <code>id</code> 결과에 대조할 수 있습니다.</p>
+        <a href="{{ url_for('page', module='groups') }}">그룹 조회 열기</a>
+      {% endcall %}
+    </div>
+    <figcaption>Web GUI와 TUI는 공통 조회 모듈을 통해 Ubuntu에 연결됩니다. 각 구성 요소를 누르면 하는 일과 확인 방법을 볼 수 있습니다.</figcaption>
+  </figure>
+
+  <section class="project-workflow" aria-labelledby="workflow-title">
+    <h2 id="workflow-title">실습 진행 흐름</h2>
+    <ul class="lesson-links">
+      <li><a href="#design-topics">프로젝트 설계 <span aria-hidden="true">↓</span></a></li>
+      <li><a href="{{ url_for('page', module='development-lab') }}">AI 개발·검증 <span aria-hidden="true">↗</span></a></li>
+      <li><a href="{{ url_for('page', module='release-lab') }}">배포·포트폴리오 <span aria-hidden="true">↗</span></a></li>
+    </ul>
+  </section>
+  <h2 class="project-topics-title" id="design-topics">설계 주제</h2>
+{% endblock %}
+
+{% block workspace_sidebar %}
+<aside class="cli-panel project-sidebar" aria-labelledby="project-summary-title">
+  <header class="cli-header">
+    <h2 id="project-summary-title">프로젝트 개요</h2>
+  </header>
+  <div class="project-sidebar-content">
+    <dl>
+      <div><dt>관리 실습 영역</dt><dd>{{ labs|length }}개</dd></div>
+      <div><dt>인터페이스</dt><dd>Web GUI · TUI</dd></div>
+      <div><dt>실습 대상</dt><dd>Ubuntu VM</dd></div>
+    </dl>
+    <ul class="project-links">
+      <li><a href="{{ url_for('page', module='guide') }}">명령어 가이드</a></li>
+      <li><a href="{{ url_for('page', module='audit') }}">감사 기록</a></li>
+    </ul>
+  </div>
+</aside>
+{% endblock %}

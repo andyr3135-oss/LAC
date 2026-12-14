@@ -1,0 +1,13 @@
+<div class="execution-details">
+  <p>{{ detail.action }} · {{ detail.ms }} ms</p>
+  {% for event in detail.events %}
+  <div class="execution-event" data-state="{{ event.state }}">
+    <span>{{ "내부 API" if event.kind == "source" else "실행 명령" }} · {{ cli_states.get(event.state, event.state) }} · {{ event.ms }} ms{% if event.returncode is defined and event.returncode is not none %} · 종료 코드 {{ event.returncode }}{% endif %}</span>
+    <pre><code>{{ event.label }}</code></pre>
+  </div>
+  {% endfor %}
+  {% if detail.verification %}
+  <p class="verification-result" data-verified="{{ 'yes' if detail.verification.verified else 'no' }}">{{ "검증 일치" if detail.verification.verified else "검증 결과 미확인" }}{% if detail.verification.returncode is not none %} · 종료 코드 {{ detail.verification.returncode }}{% endif %}</p>
+  <pre><code>{{ detail.verification.output }}</code></pre>
+  {% endif %}
+</div>

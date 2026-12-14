@@ -1,0 +1,10 @@
+{% macro status(text, state="neutral") %}
+<span class="status-badge" data-state="{{ state }}"><span aria-hidden="true"></span>{{ text }}</span>
+{% endmacro %}
+
+{% macro state_notice(message, state, title=None) %}
+<div class="notice {{ state }} state-notice" data-state="{{ state }}"{% if state in ("error", "denied") %} role="alert"{% endif %}>
+  <strong>{{ title or {"empty": "데이터 없음", "denied": "권한 부족", "unavailable": "데이터 원본 사용 불가", "missing": "시스템 명령 없음", "timeout": "조회 시간 초과", "limit": "출력 한도 초과"}.get(state, "요청 오류") }}</strong>
+  <p>{{ message }}</p>
+</div>
+{% endmacro %}

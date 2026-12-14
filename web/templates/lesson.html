@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+  {% block lesson_overview %}{% endblock %}
+  <div class="disclosure-list">
+    {% for heading, tasks in lesson.sections %}
+    <details class="panel disclosure" data-drawer-section>
+      <summary>{{ heading }}</summary>
+      <div class="disclosure-content">
+        <ul class="learning-steps">
+          {% for task in tasks %}<li>{{ task }}</li>{% endfor %}
+        </ul>
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+  {% if commands %}
+  <details class="panel disclosure" data-drawer-section>
+    <summary>실습 명령</summary>
+    <div class="disclosure-content">
+      {% for title, examples in commands %}
+      <h3>{{ title }}</h3>
+      <pre><code>{{ examples | join('\n') }}</code></pre>
+      {% endfor %}
+    </div>
+  </details>
+  {% endif %}
+  {% if module != 'project-lab' %}
+  <details class="panel disclosure" data-drawer-section>
+    <summary>실습 기록 양식</summary>
+    <div class="disclosure-content"><pre><code>{{ work_record }}</code></pre></div>
+  </details>
+  {% endif %}
+{% endblock %}

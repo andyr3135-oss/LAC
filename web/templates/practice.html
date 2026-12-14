@@ -1,0 +1,51 @@
+{% extends "drawer_page.html" if drawer_request else "base.html" %}
+{% block content %}
+  {% if result %}
+  <section class="panel">
+    <h2>{{ result.label }}</h2>
+    <p class="notice {{ 'error' if result.failed else 'empty' }}" role="{{ 'alert' if result.failed else 'status' }}">{{ result.message }}</p>
+    {% for command, output in result.steps %}
+    <details class="selection-search" open>
+      <summary><code>{{ command }}</code></summary>
+      <pre><code>{{ output }}</code></pre>
+    </details>
+    {% endfor %}
+    {% if result.artifact_name %}
+    <p><a class="button secondary" href="{{ url_for('download_practice', module=module, entry=result.id) }}">{{ result.artifact_name }} 다운로드</a></p>
+    {% endif %}
+  </section>
+  {% endif %}
+  {% for exercise in exercises %}
+  <details class="panel disclosure"{% if exercises|length == 1 or (loop.first and not result) %} open{% endif %}>
+    <summary>{{ exercise.label }}</summary>
+    <div class="disclosure-content">
+      <p>{{ exercise.instructions }}</p>
+      <form class="change-form" method="post" action="{{ url_for('practice', module=module) }}">
+        <input type="hidden" name="csrf" value="{{ token }}">
+        <input type="hidden" name="exercise" value="{{ exercise.key }}">
+        {% for field in exercise.fields %}
+        <label>{{ field.label }}
+          {% if field.kind == 'select' %}
+          <select name="{{ field.name }}" required>
+            {% for value, label in field.choices %}
+            <option value="{{ value }}"{% if value == field.default %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          {% elif field.kind == 'textarea' %}
+          <textarea name="{{ field.name }}" maxlength="{{ field.limit }}" rows="3">{{ field.default }}</textarea>
+          {% elif field.kind == 'password' %}
+          <input type="password" name="{{ field.name }}" minlength="8" maxlength="{{ field.limit }}" autocomplete="new-password" required>
+          {% else %}
+          <input name="{{ field.name }}" value="{{ field.default }}" maxlength="{{ field.limit }}" required>
+          {% endif %}
+        </label>
+        {% endfor %}
+        {% if exercise.confirm %}
+        <label class="practice-confirm"><input type="checkbox" name="confirm" value="yes" required>{{ exercise.confirm }}</label>
+        {% endif %}
+        <div><button type="submit">실행</button></div>
+      </form>
+    </div>
+  </details>
+  {% endfor %}
+{% endblock %}

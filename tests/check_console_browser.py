@@ -1,0 +1,301 @@
+"""Capture and exercise the console with an isolated Flask client and Chromium.
+
+Run with python -m tests.check_console_browser after installing Playwright
+and its Chromium browser in a development environment.
+"""
+import argparse
+import re
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from urllib.parse import urlsplit
+from unittest.mock import patch
+
+from flask import abort, request
+
+from core import files, soc
+from core.system import Table
+from web.app import MODULES, create_app
+
+ORIGIN = "http://localhost"
+VIEWPORTS = ((1920, 1080), (1440, 900), (1280, 720), (1200, 700))
+PAGES = ("/soc", "/learn/soc", "/learn/soc/response", "/services", "/files", "/processes", "/network", "/accounts", "/groups", "/accounts?user=root", "/groups?group=root", "/firewall",
+         "/logs", "/audit", "/guide", "/manage", "/learn", "/learn/logs", "/project-lab")
+
+
+def check_layout(page):
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert page.locator("h1").is_visible()
+    assert page.locator(".rail a[aria-current]").is_visible()
+    assert page.locator('link[rel="stylesheet"]').get_attribute("href") == "/static/enterprise.css"
+
+
+def contrast(page, selector, background):
+    return page.locator(selector).first.evaluate(
+        """(element, surface) => {
+            function luminance(css) {
+                const channels = css.match(/[\\d.]+/g).slice(0, 3).map(channel => {
+                    const value = Number(channel) / 255;
+                    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+                });
+                return [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => sum + weight * channels[i], 0);
+            }
+            const values = [
+                luminance(getComputedStyle(element).color),
+                luminance(getComputedStyle(document.querySelector(surface)).backgroundColor),
+            ].sort((a, b) => a - b);
+            return (values[1] + 0.05) / (values[0] + 0.05);
+        }""",
+        background,
+    )
+
+
+def session(browser, app, theme, width, height):
+    context = browser.new_context(viewport={"width": width, "height": height}, color_scheme=theme)
+    client = app.test_client()
+
+    def handle(route):
+        url = urlsplit(route.request.url)
+        if f"{url.scheme}://{url.netloc}" != ORIGIN:
+            route.abort()
+            return
+        path = url.path + ("?" + url.query if url.query else "")
+        headers = {key: value for key, value in route.request.headers.items() if key != "cookie"}
+        response = client.open(path, method=route.request.method, data=route.request.post_data_buffer, headers=headers)
+        route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.get_data())
+
+    context.route("**/*", handle)
+    return context
+
+
+def capture(browser, app, output, expect):
+    for theme in ("light", "dark"):
+        for width, height in VIEWPORTS:
+            with session(browser, app, theme, width, height) as context:
+                page = context.new_page()
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(ORIGIN)
+                expect(page.locator("html")).to_have_attribute("data-theme", theme)
+                expect(page.locator("[data-monitor-status]")).to_have_attribute("data-state", re.compile("ok|warning"))
+                expect(page.locator("[data-metric='cpu']")).to_have_text(re.compile(r"\d+\.\d%"), timeout=8000)
+                expect(page.locator(".soc-health")).to_have_attribute("data-active", "no")
+                expect(page.locator(".collector-dot")).to_be_visible()
+                check_layout(page)
+                cards = [card.bounding_box() for card in page.locator(".monitor-metric").all()]
+                assert len(cards) == 4 and len({card["y"] for card in cards}) == 1
+                assert contrast(page, ".monitor-metric h3", ".monitor-metrics") >= 4.5
+                assert contrast(page, ".workspace-path [aria-current]", ".workspace-bar") >= 4.5
+                page.screenshot(path=output / f"dashboard-{theme}-{width}x{height}.png")
+                for path in PAGES:
+                    page.goto(ORIGIN + path)
+                    check_layout(page)
+                    if path == "/soc":
+                        expect(page.locator(".soc-trend rect")).to_have_count(24)
+                        expect(page.locator(".soc-coverage [data-poll]")).to_have_count(30)
+                        page.get_by_label("조사 범위").select_option("urgent")
+                        page.get_by_role("button", name="검색", exact=True).click()
+                        expect(page.get_by_label("조사 범위")).to_have_value("urgent")
+                        page.get_by_text("지금 분석", exact=True).click()
+                        expect(page.get_by_role("status").filter(has_text="최근 분석 결과")).to_be_visible()
+                    elif path == "/learn/soc":
+                        page.get_by_role("link", name="후속 로그인", exact=True).click()
+                        expect(page.locator(".soc-timeline li")).to_have_count(6)
+                        expect(page.get_by_text("우선 조사", exact=True)).to_be_visible()
+                    elif path == "/learn/soc/response":
+                        page.get_by_role("link", name="검증", exact=True).click()
+                        expect(page.locator(".soc-flow .observed")).to_have_count(10)
+                    elif path == "/firewall":
+                        page.get_by_text("방화벽 규칙 추가", exact=True).first.click()
+                        form = page.locator("#work-drawer form.controls").first
+                        form.locator('[name="source"]').fill("192.0.2.8")
+                        form.locator('[name="port"]').fill("22")
+                        form.locator('[name="action"]').select_option("deny")
+                        expect(form.locator('[name="source"]')).to_have_value("192.0.2.8")
+                        page.keyboard.press("Escape")
+                    elif path == "/services":
+                        page.locator("[data-service-select]").first.click()
+                        assert 44 <= page.locator("[data-service-item]").first.bounding_box()["height"] <= 49
+                        assert page.locator(".state-pill").first.evaluate("el => getComputedStyle(el).whiteSpace") == "nowrap"
+                        assert contrast(page, ".stat-label", ".summary-strip") >= 4.5
+                    elif path in ("/accounts", "/groups"):
+                        expect(page.locator(".identity-scope a").first).to_have_attribute("aria-current", "page")
+                        page.locator(".identity-scope a").last.click()
+                        expect(page.locator("#account-picker")).to_be_visible()
+                        page.go_back()
+                    elif path == "/files":
+                        expect(page.locator("[data-folder-tree] a").nth(1)).to_be_visible()
+                        page.locator('[name="file"]').first.check()
+                        assert contrast(page, ".file-workspace .surface-heading h2", ".file-workspace") >= 4.5
+                    slug = urlsplit(path).path.strip("/").replace("/", "-")
+                    page.screenshot(path=output / f"{slug}-{theme}-{width}x{height}.png")
+                assert not errors, errors
+
+
+def exercise(browser, app, output, expect):
+    with session(browser, app, "dark", 1280, 720) as context:
+        page = context.new_page()
+        page.goto(ORIGIN)
+        expect(page.locator("[data-series-value]").nth(2)).to_have_text(re.compile(r"\d+\.\d%"))
+        page.locator("[data-chart='network']").click()
+        expect(page.locator("[data-series-label]").first).to_have_text("수신")
+        page.locator("[data-monitor-toggle]").click()
+        expect(page.locator("[data-monitor-status]")).to_have_attribute("data-state", "neutral")
+        page.route("**/dashboard/metrics", lambda route: route.abort())
+        page.locator("[data-monitor-refresh]").click()
+        expect(page.locator("[data-monitor-status]")).to_contain_text("연결 끊김")
+        expect(page.locator("[data-monitor-status]")).to_contain_text("마지막 갱신")
+        page.unroute("**/dashboard/metrics")
+        page.locator("[data-theme-choice='light']").click()
+        expect(page.locator("html")).to_have_attribute("data-theme", "light")
+
+        page.keyboard.press("Control+k")
+        search = page.locator("#menu-query")
+        expect(search).to_be_focused()
+        search.fill("프로세스")
+        search.press("Enter")
+        expect(page).to_have_url(ORIGIN + "/processes")
+        expect(page.locator("html")).to_have_attribute("data-theme", "light")
+        page.locator("[data-table-query]").fill("lac-no-result-8b956")
+        expect(page.locator("[data-table-empty]")).to_be_visible()
+        page.locator("[data-table-query]").clear()
+        expect(page.locator("[data-table-empty]")).to_be_hidden()
+
+        cli = page.locator(".workspace-cli summary")
+        cli.focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#work-drawer")).to_be_visible()
+        expect(page.locator("#work-drawer .cli-panel")).to_contain_text("CLI 실행 기록")
+        page.keyboard.press("Escape")
+        expect(cli).to_be_focused()
+
+        page.goto(ORIGIN + "/manage?operation=service-stop")
+        page.locator("[data-drawer-url] > summary").click()
+        drawer = page.locator("#work-drawer")
+        drawer.locator("input[name='unit']").fill("systemd-journald.service")
+        drawer.get_by_role("button", name="변경 내용 확인").click()
+        review = drawer.locator("[data-confirm-command]")
+        review.get_by_role("checkbox").check()
+        review.get_by_role("button").click()
+        confirmation = page.locator("#confirm-dialog")
+        expect(confirmation).to_be_visible()
+        expect(confirmation.locator("code")).to_contain_text("stop systemd-journald.service")
+        expect(confirmation.get_by_role("button", name="취소")).to_be_focused()
+        page.screenshot(path=output / "service-confirmation-1280x720.png")
+        confirmation.get_by_role("button", name="취소").click()
+        expect(confirmation).to_be_hidden()
+        expect(review.get_by_role("button")).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(confirmation).to_be_visible()
+        with page.expect_response(lambda response: response.url.endswith("/manage/apply")) as attempt:
+            confirmation.get_by_role("button", name="적용 요청").click()
+        assert attempt.value.status == 403
+
+
+def exercise_enterprise(browser, app, output, expect):
+    with session(browser, app, "dark", 1200, 700) as context:
+        page = context.new_page()
+        page.goto(ORIGIN + "/services")
+        expect(page.locator(".rail")).to_have_css("width", "240px")
+        page.locator("[data-rail-toggle]").click()
+        expect(page.locator(".rail")).to_have_css("width", "64px")
+        page.locator("[data-rail-toggle]").click()
+        page.locator('[data-service-filter="failed"]').click()
+        visible = page.locator("[data-service-item]:visible")
+        expect(visible).to_have_count(1)
+        page.locator("[data-service-search]").fill("no matching systemd service")
+        expect(page.locator("[data-service-empty]")).to_be_visible()
+        page.locator("[data-service-search]").clear()
+        visible.first.click(button="right")
+        menu = page.locator("[data-service-context]")
+        expect(menu).to_be_visible()
+        menu.get_by_role("link", name="재시작").click()
+        drawer = page.locator("#work-drawer")
+        expect(drawer.locator('[name="unit"]')).to_have_value("worker-health.service")
+        drawer.get_by_role("button", name="변경 내용 확인").click()
+        expect(drawer.locator("[data-confirm-command]")).to_be_visible()
+        page.keyboard.press("Escape")
+        page.locator('[data-service-filter="all"]').click()
+        page.locator('[data-service-sort="name"]').click()
+        expect(page.locator('[data-service-sort="name"]').locator("..")).to_have_attribute("aria-sort", "descending")
+        results = page.locator(".results-scroll")
+        results.evaluate("el => el.scrollTop = el.scrollHeight")
+        assert results.evaluate("el => el.scrollTop") > 0
+
+        page.goto(ORIGIN + "/files")
+        tree = page.locator("[data-folder-tree]")
+        tree.get_by_role("button", name="Projects 하위 폴더").click()
+        expect(tree.get_by_role("link", name="Reports")).to_be_visible()
+        page.get_by_role("button", name="그리드 보기").click()
+        expect(page.locator("[data-file-table]")).to_have_attribute("data-view", "grid")
+        report = page.locator('[data-name="release-report.txt"]')
+        report.get_by_role("checkbox").check()
+        expect(page.locator("[data-file-value='name']")).to_have_text("release-report.txt")
+        page.screenshot(path=output / "files-grid-dark-1200x700.png")
+        page.locator(".file-inspector").get_by_role("link", name="권한 변경").click()
+        field = drawer.locator('[name="mode"]')
+        expect(field).to_have_value("640")
+        drawer.get_by_role("checkbox", name="기타 읽기").check()
+        expect(field).to_have_value("644")
+        field.fill("750")
+        expect(drawer.get_by_role("checkbox", name="소유자 실행")).to_be_checked()
+        page.screenshot(path=output / "files-permissions-dark-1200x700.png")
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="목록 보기").click()
+        report.get_by_role("button", name="release-report.txt 작업").click()
+        expect(page.locator("[data-file-context]")).to_be_visible()
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="새 항목").click()
+        expect(page.locator("[data-create-dialog]")).to_be_visible()
+
+
+def browser_fixture(home):
+    home.mkdir(mode=0o700)
+    (home / "Projects" / "Reports").mkdir(parents=True)
+    (home / "Documents").mkdir()
+    (home / "Backups").mkdir()
+    for name in ("deployment-plan.md", "release-report.txt", "storage-notes.txt"):
+        path = home / name
+        path.write_text("Temporary browser test data\n")
+        path.chmod(0o640)
+    service = MODULES["services"]
+    rows = [
+        ("network-test.service", "loaded", "inactive", "dead", "Network checks"),
+        ("worker-health.service", "loaded", "failed", "failed", "Worker health reporting"),
+        *((f"worker-{index:02}.service", "loaded", "active", "running", "Background worker") for index in range(24)),
+    ]
+    source = Table("systemd 테스트 유닛", ("Unit", "Load", "Active", "Sub", "설명"), rows, "ok")
+    return {"services": (*service[:2], lambda: [source])}
+
+
+def main():
+    from playwright.sync_api import expect, sync_playwright
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=Path("/tmp/lac-browser-check"))
+    output = parser.parse_args().output
+    output.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="lac-browser-") as temporary, sync_playwright() as playwright:
+        app = create_app({"TESTING": True, "AUDIT_DB": Path(temporary) / "audit.sqlite3",
+                          "ADMIN_LIVE": True, "FIREWALL_LIVE": False})
+
+        @app.before_request
+        def prevent_system_changes():
+            # Management previews write only to the temporary audit database.
+            if request.method == "POST" and request.path not in ("/manage", "/soc"):
+                abort(403)
+
+        browser = playwright.chromium.launch()
+        try:
+            home = Path(temporary) / "home"
+            modules = browser_fixture(home)
+            with patch.object(files.pwd, "getpwuid", return_value=SimpleNamespace(pw_dir=str(home))), patch.dict(MODULES, modules), patch.object(soc, "scan", return_value=(0, 0)):
+                capture(browser, app, output, expect)
+                exercise(browser, app, output, expect)
+                exercise_enterprise(browser, app, output, expect)
+        finally:
+            browser.close()
+
+
+if __name__ == "__main__":
+    main()

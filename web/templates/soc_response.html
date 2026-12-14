@@ -1,0 +1,52 @@
+{% extends "enterprise.html" %}
+{% set states = history|map(attribute='status')|list %}
+{% set current = plan.status if plan else '' %}
+{% block heading %}
+<header class="view-heading"><div><h1>{{ '모의 사건' if demo else 'SSH 사건' }} #{{ case.id }}</h1>
+<p>{{ case.source }} · {{ case.stage }}{% if demo %} · 격리된 학습 데이터{% endif %}</p></div>
+<a class="quiet-button" href="{{ url_for('security_operations') }}">사건 목록</a></header>
+{% endblock %}
+{% block content %}
+{% if demo %}
+<nav class="view-toolbar surface" aria-label="모의 대응 진행">
+{% for label in ['탐지', '미리보기', '승인', '실행', '검증'] %}
+<a class="{{ 'primary-button' if step == loop.index0 else 'quiet-button' }}" href="{{ url_for('soc_response_example', step=loop.index0) }}" {% if step == loop.index0 %}aria-current="step"{% endif %}>{{ label }}</a>
+{% endfor %}</nav>
+{% endif %}
+<div class="surface soc-assessment"><strong class="soc-priority" data-high="{{ case.success_seen }}">{{ case_priority(case)[0] }}</strong><span>{{ case_priority(case)[1] }} · 실패 {{ case.failures }}회</span></div>
+<section class="surface"><div class="surface-heading"><h2>침해 대응 진행 상황</h2><span class="source-tag">{{ '시뮬레이션' if demo else '로컬 호스트' }}</span></div>
+<ol class="soc-flow">
+{% for name, value, done in [
+('수집', 'SSH 저널', true), ('상관분석', case.source ~ ' · 10분 구간', true),
+('위협 탐지', '인증 실패 ' ~ case.failures ~ '회', true),
+('이벤트 해석', '실패 후 로그인 성공' if case.success_seen else '인증 실패 반복', true),
+('판단 지원', '계정 소유자에게 접속 확인' if case.success_seen else '정상 재시도 여부 확인', true),
+('대응 제안', '출발지의 TCP/22 차단 검토', true),
+('대응 절차', 'UFW 규칙 미리보기', '미리보기' in states),
+('승인', '반려' if current == '반려' else ('담당자 승인' if '승인' in states else '승인 대기'), '승인' in states and current != '반려'),
+('실행', '명령 완료' if '명령 완료' in states else ('결과 미확인' if '결과 미확인' in states else '실행 대기'), '명령 완료' in states),
+('검증', '활성 정책에서 규칙 확인' if current == '정책 확인' else ('재조회 필요' if current in ('검증 보류','규칙 미확인') else '검증 대기'), current == '정책 확인')] %}
+<li class="{{ 'observed' if done else 'pending' }}"><span class="stat-label">{{ '%02d'|format(loop.index) }} · {{ name }}</span><strong>{{ value }}</strong></li>
+{% endfor %}</ol></section>
+<section class="surface"><div class="surface-heading"><h2>관측 근거</h2><span class="source-tag">호스트 현지 시간</span></div>
+<details class="soc-case" open><summary>인증 이벤트 {{ evidence|length }}건</summary>
+<div class="soc-events"><table class="data-grid"><thead><tr><th>시각</th><th>이벤트</th><th>출발지</th></tr></thead>
+<tbody>{% for e in evidence %}<tr><td>{{ (e.stamp / 1000000)|soc_time }}</td><td>{{ e.kind }}</td><td>{{ case.source }}</td></tr>
+{% else %}<tr><td colspan="3">이전 버전 사건의 개별 로그가 저장되지 않았습니다. 집계 시작 {{ case.first_seen|file_date }} · 마지막 실패 {{ case.last_seen|file_date }}</td></tr>{% endfor %}</tbody></table></div></details></section>
+<section class="surface"><div class="surface-heading"><h2>출발지 SSH 차단 절차</h2><span class="state-pill">{{ current or '제안' }}</span></div>
+<div class="soc-body"><p>담당자가 정상 접속 여부를 확인한 뒤 {{ case.source }}에서 이 호스트의 TCP/22로 들어오는 연결에 차단 규칙을 추가합니다. 공유 IP를 사용하는 다른 사용자도 영향을 받습니다.</p>
+{% if plan %}<p><code>{{ plan.detail }}</code></p>{% endif %}
+{% if not demo and case.stage in ('신규','조사 중') %}
+<form method="post" class="view-toolbar"><input type="hidden" name="csrf" value="{{ token }}">
+{% if not current or current in ('반려','규칙 미확인') %}<button name="action" value="preview">명령 미리보기</button>{% if current == '규칙 미확인' %}<button name="action" value="verify">정책 재조회</button>{% endif %}
+{% elif current == '미리보기' %}<button name="action" value="approve">이 규칙 승인</button><button class="quiet-button" name="action" value="reject">반려</button>
+{% elif current == '승인' %}<button class="danger-button" name="action" value="execute" {% if not enabled %}disabled{% endif %}>승인한 규칙 실행</button><button class="quiet-button" name="action" value="reject">승인 취소</button>
+{% else %}<button name="action" value="verify" {% if not enabled %}disabled{% endif %}>활성 정책 재조회</button>{% endif %}
+</form>{% if not enabled %}<p>현재 서버 설정에서 실제 방화벽 작업이 꺼져 있습니다.</p>{% endif %}
+{% endif %}
+<p>검증은 UFW의 활성 상태와 출발지·포트·방향이 일치하는 규칙을 재조회합니다. 실제 패킷 차단 여부는 별도 관측이 필요합니다.</p>
+</div></section>
+<section class="surface"><div class="surface-heading"><h2>사건별 작업 기록</h2><span class="source-tag">UTC</span></div>
+{% for event in history %}<div class="soc-case"><time>{{ event.at }}</time> · <strong>{{ event.status }}</strong> · {{ event.detail }}</div>{% else %}<p class="list-empty">아직 요청한 대응 작업이 없습니다.</p>{% endfor %}
+</section>
+{% endblock %}

@@ -1,0 +1,15 @@
+<details class="panel disclosure" data-drawer-section{% if open_lab %} open{% endif %}>
+  <summary><span data-drawer-label>실습 과제</span> <span class="summary-count">{{ lab.mode }}</span></summary>
+  <div class="disclosure-content">
+    <ol class="learning-steps">
+      {% for step in lab.steps %}<li>{{ step }}</li>{% endfor %}
+    </ol>
+    {% if lab.checks %}
+    <h3>터미널에서 확인</h3>
+    <pre><code>{{ lab.checks | join('\n') }}</code></pre>
+    {% endif %}
+    <h3>검증 기록에 남길 내용</h3>
+    <p>{{ lab.evidence }}</p>
+    {% if lab.caution %}<p class="notice simulation">{{ lab.caution }}</p>{% endif %}
+  </div>
+</details>

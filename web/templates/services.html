@@ -1,0 +1,84 @@
+{% extends "enterprise.html" %}
+{% block heading %}
+<header class="view-heading">
+  <div><h1>서비스</h1><p>systemd 유닛의 상태를 확인하고 실행을 관리합니다.</p></div>
+  <a class="quiet-button" href="{{ url_for('page', module='services') }}">{{ enterprise.icon('refresh') }} 새로고침</a>
+</header>
+{% endblock %}
+{% block content %}
+{% if source.state not in ('ok', 'empty') %}
+{{ ui.state_notice(source.message, source.state) }}
+{% else %}
+<div class="service-workspace" data-services data-log-url="{{ url_for('service_log') }}" data-manage-url="{{ url_for('manage') }}" data-journal-url="{{ url_for('page', module='logs') }}">
+  <section class="summary-strip surface" aria-label="서비스 상태 요약">
+    {% for key, title, icon in [('all', '전체 서비스', 'services'), ('running', '실행 중', 'play'), ('inactive', '비활성', 'stop'), ('failed', '실패', 'firewall')] %}
+    <button type="button" class="summary-stat" data-service-filter="{{ key }}" aria-pressed="{{ 'true' if key == 'all' else 'false' }}">
+      <span class="stat-glyph" data-tone="{{ key }}">{{ enterprise.icon(icon) }}</span>
+      <span><span class="stat-label">{{ title }}</span><strong>{{ counts[key] }}</strong></span>
+    </button>
+    {% endfor %}
+  </section>
+  <div class="split-workspace">
+    <section class="surface results-surface" aria-labelledby="service-list-title">
+      <div class="surface-heading"><h2 id="service-list-title">서비스 목록</h2><span class="source-tag">systemd</span></div>
+      <div class="view-toolbar">
+        <label class="search-control">{{ enterprise.icon('search') }}<span class="visually-hidden">서비스 검색</span><input type="search" placeholder="이름 또는 설명 검색" data-service-search></label>
+        <output data-service-count aria-live="polite">{{ units|length }}개 서비스</output>
+      </div>
+      <div class="results-scroll" tabindex="0" role="region" aria-label="서비스 목록">
+        <table class="data-grid service-grid">
+          <thead><tr>{{ enterprise.sort_heading('서비스', 'name', initial=true) }}{{ enterprise.sort_heading('상태', 'active') }}{{ enterprise.sort_heading('세부 상태', 'sub') }}{{ enterprise.sort_heading('로드', 'load') }}</tr></thead>
+          <tbody data-service-rows>
+          {% for name, load, active, sub, description, state in units %}
+            <tr data-service-item data-state="{{ state }}" data-name="{{ name }}" data-description="{{ description }}" data-load="{{ load }}" data-active="{{ active }}" data-sub="{{ sub }}">
+              <td><button class="service-row-button" type="button" data-service-select aria-pressed="false">
+                <span class="row-glyph">{{ enterprise.icon('services') }}</span>
+                <span class="row-identity"><strong title="{{ name }}">{{ name }}</strong><small title="{{ description }}">{{ description or '—' }}</small></span>
+              </button></td>
+              <td><span class="state-pill" data-tone="{{ active }}">{{ active }}</span></td>
+              <td><code>{{ sub }}</code></td>
+              <td><code>{{ load }}</code></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        <p class="list-empty" data-service-empty{% if units %} hidden{% endif %}>표시할 서비스가 없습니다.</p>
+      </div>
+    </section>
+    <aside class="surface inspector" aria-label="서비스 상세">
+      <div class="surface-heading"><h2>서비스 상세</h2><button class="icon-button" type="button" data-service-menu aria-label="서비스 작업" title="서비스 작업" disabled>{{ enterprise.icon('more') }}</button></div>
+      <p class="inspector-empty" data-service-placeholder>목록에서 서비스를 선택하세요.</p>
+      <div class="inspector-scroll" data-service-inspector hidden>
+        <div class="inspector-identity"><span class="inspector-glyph">{{ enterprise.icon('services') }}</span><div><h3 data-service-value="name"></h3><p data-service-value="description"></p></div></div>
+        <dl class="properties">
+          <div><dt>상태</dt><dd><span class="state-pill" data-service-value="active"></span></dd></div>
+          <div><dt>세부 상태</dt><dd><code data-service-value="sub"></code></dd></div>
+          <div><dt>로드</dt><dd><code data-service-value="load"></code></dd></div>
+        </dl>
+        <div class="inspector-section">
+          <h3>작업</h3>
+          <div class="action-row">
+            <a class="quiet-button" data-service-action="service-start" data-drawer-link>{{ enterprise.icon('play') }} 시작</a>
+            <a class="quiet-button" data-service-action="service-stop" data-drawer-link>{{ enterprise.icon('stop') }} 중지</a>
+            <a class="quiet-button" data-service-action="service-restart" data-drawer-link>{{ enterprise.icon('refresh') }} 재시작</a>
+          </div>
+        </div>
+        <div class="inspector-section journal-preview">
+          <div><h3>최근 로그</h3><a class="text-link" data-service-journal>전체 로그</a></div>
+          <button class="quiet-button" type="button" data-service-load-log>최근 항목 불러오기</button>
+          <p data-service-log-status role="status" hidden></p>
+          <ol data-service-log-lines hidden></ol>
+        </div>
+      </div>
+    </aside>
+  </div>
+  <dialog class="context-panel" data-service-context aria-label="서비스 작업">
+    <a data-service-action="service-start" data-drawer-link>{{ enterprise.icon('play') }} 시작</a>
+    <a data-service-action="service-stop" data-drawer-link>{{ enterprise.icon('stop') }} 중지</a>
+    <a data-service-action="service-restart" data-drawer-link>{{ enterprise.icon('refresh') }} 재시작</a>
+    <a data-service-journal>{{ enterprise.icon('logs') }} 전체 로그</a>
+  </dialog>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='services.js') }}" defer></script>{% endblock %}

@@ -1,0 +1,93 @@
+{% extends "drawer_page.html" if drawer_request else "base.html" %}
+{% import "components.html" as ui with context %}
+{% import "enterprise_components.html" as flow %}
+{% block content %}
+  {{ flow.workflow(('규칙 작성', '규칙 미리보기', '적용 결과'), (1 if is_preview else 2) if entry else 0) }}
+  {% if not drawer_request %}
+  <section class="panel">
+    <div class="panel-head">
+      <h2>방화벽 정책 조회</h2>
+      <a class="button secondary" href="{{ url_for('page', module='firewall', inspect=1, _anchor='firewall-rules') }}">정책 조회</a>
+    </div>
+    <div id="firewall-rules">
+      <dl class="change-summary">
+        {% for family, target in backends.items() %}
+        <div><dt>iptables {{ family }} 백엔드</dt><dd><code>{{ target or "확인 불가" }}</code></dd></div>
+        {% endfor %}
+      </dl>
+      <p>iptables-nft 백엔드에서는 iptables 인터페이스로 추가된 규칙이 nftables 규칙 집합에 나타날 수 있습니다. 실제 적용 상태는 아래 조회 결과에서 확인합니다.</p>
+      {% for label, state, text in rulesets %}
+      <details class="selection-search"{% if loop.first %} open{% endif %}>
+        <summary>{{ label }}</summary>
+        {% if state == "ok" %}<pre><code>{{ text }}</code></pre>
+        {% elif state == "empty" %}{{ ui.state_notice("이 명령에 표시할 결과가 없습니다.", "empty") }}
+        {% else %}{{ ui.state_notice(text, state) }}{% endif %}
+      </details>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+  {% if not entry or is_preview %}
+  {% if can_apply %}
+  <p class="notice empty">규칙을 확인한 뒤 관리자 인증으로 Ubuntu의 UFW 설정에 실제로 추가할 수 있습니다.</p>
+  {% else %}
+  <p class="notice simulation"><strong>SIMULATION</strong> · 제안한 규칙을 검토할 수 있습니다.</p>
+  {% endif %}
+  {% endif %}
+  {% if live and not can_apply %}<p class="notice error">실제 적용에 필요한 pkexec 또는 UFW를 실행할 수 없습니다.</p>{% endif %}
+  {% if not drawer_request %}
+  <details class="panel disclosure" data-drawer-url="{{ url_for('page', module='firewall', scope=values.get('scope'), source=values.get('source'), port=values.get('port'), action=values.get('action'), protocol=values.get('protocol')) }}"{% if error or values.get('scope') == 'host' %} open{% endif %}>
+    <summary>방화벽 규칙 추가</summary>
+    <div class="disclosure-content">
+  {% endif %}
+  {% if not drawer_request or not entry or error %}
+  <form class="controls" method="post" action="{{ url_for('simulate') }}">
+    <input type="hidden" name="csrf" value="{{ token }}">
+    <label>적용 범위 <select name="scope">
+      <option value="host">지정한 출발지 IP</option><option value="all" {% if values.get('scope') == 'all' %}selected{% endif %}>모든 출발지</option>
+    </select></label>
+    <label>출발지 IP <input type="text" name="source" maxlength="45" value="{{ values.get('source', '') }}" placeholder="IPv4 또는 IPv6" autocomplete="off" spellcheck="false"></label>
+    <label>프로토콜 <select name="protocol">
+      <option value="tcp">TCP</option><option value="udp" {% if values.get('protocol') == 'udp' %}selected{% endif %}>UDP</option>
+    </select></label>
+    <label>포트 <input type="number" name="port" min="1" max="65535" step="1" required value="{{ values.get('port', '') }}" placeholder="443"></label>
+    <label>동작 <select name="action">
+      <option value="allow">허용 · allow</option><option value="deny" {% if values.get('action') == 'deny' %}selected{% endif %}>차단 · deny</option>
+    </select></label>
+    <button>미리보기 생성</button>
+  </form>
+  {% endif %}
+  {% if not drawer_request %}
+    </div>
+  </details>
+  {% endif %}
+  {% if entry %}
+    <section class="panel">
+      <h2>{{ "SIMULATION · 제안 규칙" if is_preview else "실제 적용 결과" }}</h2>
+      <pre><code>{{ entry[2] }}</code></pre>
+      {% if not is_preview %}<p role="status">{{ entry[3] }}</p>{% endif %}
+      {% if can_apply and is_preview and owned_preview %}
+      <form class="controls live-controls" method="post" action="{{ url_for('apply_firewall') }}" data-drawer-apply data-confirm-command="{{ entry[2] }}">
+        <input type="hidden" name="csrf" value="{{ token }}">
+        <input type="hidden" name="preview_id" value="{{ entry[0] }}">
+        <label><input type="checkbox" name="confirm" value="yes" required> 이 규칙을 실제 UFW 설정에 추가합니다.</label>
+        <button class="danger-button">관리자 인증 후 적용</button>
+      </form>
+      {% endif %}
+      <p>터미널에서 UFW 규칙 및 활성 상태 확인 (관리자 권한 필요)</p>
+      <pre><code>{{ verification }}</code></pre>
+      {% if drawer_request %}<a href="{{ url_for('page', module='firewall') }}" data-drawer-link>새 규칙 작성</a>{% endif %}
+    </section>
+  {% endif %}
+  <details class="panel disclosure">
+    <summary>감사 기록 <span class="summary-count">{{ history|length }}건</span></summary>
+    <div class="disclosure-content">
+    {% if history %}
+    <div class="table-scroll tall-table" tabindex="0" role="region" aria-label="감사 기록"><table class="data-grid resource-grid" aria-label="감사 기록">
+      <thead><tr><th scope="col">시간 (UTC)</th><th scope="col">동작</th><th scope="col">결과</th></tr></thead>
+      <tbody>{% for id, timestamp, rule, outcome in history %}<tr><td>{{ timestamp }}</td><td><code>{{ rule }}</code></td><td>{{ outcome }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="notice empty">저장된 감사 기록이 없습니다.</p>{% endif %}
+    </div>
+  </details>
+{% endblock %}

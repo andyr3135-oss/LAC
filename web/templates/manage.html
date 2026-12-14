@@ -1,0 +1,147 @@
+{% extends "drawer_page.html" if drawer_request else "base.html" %}
+{% import "enterprise_components.html" as flow %}
+{% block content %}
+  {{ flow.workflow(('작업 선택', '변경 미리보기', '실행 결과'), 1 if prepared else (2 if result else 0)) }}
+  {% set action_label = actions[action][0] %}
+  {% if back and not drawer_request %}<a class="context-back" href="{{ back[0] }}">← {{ back[1] }} 화면으로</a>{% endif %}
+  {% if not enabled %}
+  <p class="notice simulation">서버 설정에서 실제 적용이 꺼져 있습니다. 실제 적용을 사용하려면 <code>LAC_ENABLE_ADMIN=1</code>로 서버를 다시 실행하세요.</p>
+  {% endif %}
+  {% if result %}
+  <section class="panel">
+    <h2>변경 결과</h2>
+    <p role="status">{{ result.outcome }}</p>
+    {% if result.detail %}
+      {% with detail = result.detail %}{% include "execution_details.html" %}{% endwith %}
+    {% endif %}
+    <details class="selection-search">
+      <summary>변경 요청과 CLI 확인 방법</summary>
+      <pre><code>{{ result.command }}</code></pre>
+      <pre><code>{{ result.verify }}</code></pre>
+    </details>
+  </section>
+  {% endif %}
+  {% if prepared %}
+  <section class="panel">
+    <h2>{{ action_label }} · 변경 내용 확인</h2>
+    <dl class="change-summary">
+      {% for field in fields %}{% if values.get(field) %}
+      <div><dt>{{ field_labels[field][0] }}</dt><dd>{{ values[field] }}</dd></div>
+      {% endif %}{% endfor %}
+    </dl>
+    <p>{{ prepared.note }}</p>
+    <details class="selection-search">
+      <summary>{{ '내부 API 작업의 CLI 대응과 확인 방법' if not prepared.requires_admin else '실행할 명령과 확인 방법' }}</summary>
+      <pre><code>{{ prepared.command }}</code></pre>
+      <pre><code>{{ prepared.verification }}</code></pre>
+    </details>
+    {% if enabled %}
+    <form class="controls live-controls" method="post" action="{{ url_for('apply_management') }}" data-drawer-apply data-confirm-command="{{ prepared.command }}">
+      <input type="hidden" name="csrf" value="{{ token }}">
+      <input type="hidden" name="entry" value="{{ review }}">
+      <label><input type="checkbox" name="confirm" value="yes" required> 이 변경을 Ubuntu에 실제로 적용합니다.</label>
+      <button {% if action in ('file-delete', 'member-remove', 'user-delete', 'group-delete', 'package-remove', 'service-stop', 'service-restart') %}class="danger-button"{% endif %}>{{ "관리자 인증 후 적용" if prepared.requires_admin else "변경 적용" }}</button>
+      <a href="{{ url_for('manage', operation=action, focus=focus, user=values.get('user'), group=values.get('group')) }}" data-drawer-link>다시 선택</a>
+    </form>
+    {% elif drawer_request %}
+    <a href="{{ url_for('manage', operation=action, focus=focus, user=values.get('user'), group=values.get('group')) }}" data-drawer-link>다시 입력</a>
+    {% endif %}
+  </section>
+  {% endif %}
+  {% if not drawer_request and not back and not prepared %}
+  <section class="panel selection-panel">
+    <form class="selection-form" method="get" action="{{ url_for('manage') }}" data-drawer-picker>
+      <label for="operation">작업 선택</label>
+      <div class="selection-field">
+        <select name="operation" id="operation">
+          {% for key, (label, keys) in actions.items()|sort(attribute='1.0') %}
+          <option value="{{ key }}"{% if key == action %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <button class="secondary">선택</button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+  {% if not prepared and not result %}
+  {% if action in ("service-start", "service-stop", "service-restart") %}
+  <nav class="service-actions" aria-label="서비스 작업">
+    {% for operation in ("service-start", "service-stop", "service-restart") %}
+    <a class="button secondary compact" data-drawer-link href="{{ url_for('manage', operation=operation, unit=values.get('unit')) }}"{% if action == operation %} aria-current="page"{% endif %}>{{ actions[operation][0] }}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  {% if not drawer_request %}
+  <details class="panel disclosure" data-drawer-url="{{ url_for('manage', operation=action, focus=focus, user=values.get('user'), group=values.get('group')) }}"{% if error %} open{% endif %}>
+    <summary>{{ action_label }}</summary>
+    <div class="disclosure-content">
+  {% endif %}
+  <section class="panel change-panel">
+  <form class="change-form" method="post" action="{{ url_for('preview_management') }}">
+    <input type="hidden" name="csrf" value="{{ token }}">
+    <input type="hidden" name="operation" value="{{ action }}">
+    {% if focus %}<input type="hidden" name="focus" value="{{ focus }}">{% endif %}
+    {% for field in fields %}
+    {% if field == 'mode' %}
+    <div class="permission-editor" data-permission-editor>
+      <label>{{ field_labels[field][0] }}<input name="mode" maxlength="3" inputmode="numeric" pattern="[0-7]{3}" placeholder="640" value="{{ values.get(field, '') }}" required></label>
+      <fieldset data-mode-grid hidden><legend>시각적 권한 편집</legend>
+        {% for owner in ('소유자', '그룹', '기타') %}
+        <div class="permission-row"><strong>{{ owner }}</strong>
+          {% for letter, access in (('r', '읽기'), ('w', '쓰기'), ('x', '실행')) %}<label><input type="checkbox" data-permission-bit aria-label="{{ owner }} {{ access }}">{{ letter }}</label>{% endfor %}
+        </div>
+        {% endfor %}
+      </fieldset>
+    </div>
+    {% else %}
+      <label>{{ field_labels[field][0] }}
+      {% if field == 'profile' %}
+        <select name="profile" required {% if profile_error %}disabled{% endif %}>
+          <option value="">프로필 선택</option>
+          {% for uuid, name in profiles|sort(attribute=1) %}<option value="{{ uuid }}"{% if values.get(field) == uuid %} selected{% endif %}>{{ name }} · {{ uuid[:8] }}</option>{% endfor %}
+        </select>
+      {% elif field == 'package' %}
+        <select name="package" required>
+          <option value="">패키지 선택</option>
+          {% for name in lab_packages %}
+          <option value="{{ name }}"{% if values.get('package') == name %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+      {% else %}
+        {% if field in identity_options %}
+        <select name="{{ field }}" required {% if identity_error %}disabled{% endif %}>
+          <option value="">선택하세요</option>
+          {% for key, label in identity_options[field]|sort(attribute=0) %}<option value="{{ key }}"{% if values.get(field) == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        {% else %}
+        <input name="{{ field }}" value="{{ values.get(field, '') }}" placeholder="{{ field_labels[field][1] }}"
+          maxlength="{{ {'path': 240, 'unit': 128, 'new_name': 240}.get(field, 32) }}" {% if field != "gateway" %}required{% endif %}>
+        {% endif %}
+      {% endif %}
+      </label>
+    {% endif %}
+    {% endfor %}
+    <div><button {% if profile_error or identity_error %}disabled{% endif %}>변경 내용 확인</button></div>
+  </form>
+  {% if profile_error %}<p class="notice error">{{ profile_error }}</p>{% endif %}
+  {% if identity_error %}<p class="notice error">{{ identity_error }}</p>{% endif %}
+  </section>
+  {% if not drawer_request %}
+    </div>
+  </details>
+  {% endif %}
+  {% endif %}
+  <details class="panel disclosure">
+    <summary>감사 기록 <span class="summary-count">{{ history|length }}건</span></summary>
+    <div class="disclosure-content">
+      {% if history %}
+      <div class="table-scroll tall-table" tabindex="0" role="region" aria-label="감사 기록">
+        <table class="data-grid resource-grid">
+          <thead><tr><th scope="col">시각 (UTC)</th><th scope="col">작업</th><th scope="col">결과</th></tr></thead>
+          <tbody>{% for id, time, command, outcome in history %}<tr><td>{{ time }}</td><td>{{ command }}</td><td>{{ outcome }}</td></tr>{% endfor %}</tbody>
+        </table>
+      </div>
+      {% else %}<p class="notice empty">감사 기록이 없습니다.</p>{% endif %}
+    </div>
+  </details>
+{% endblock %}

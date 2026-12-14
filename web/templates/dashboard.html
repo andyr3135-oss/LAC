@@ -1,0 +1,110 @@
+{% extends "page.html" %}
+{% import "components.html" as ui with context %}
+
+{% set host_ready = overview and overview.state == "ok" %}
+{% if host_ready %}
+  {% set memory_capacity, memory_rate = overview.rows[3][1].rsplit(' (', 1) %}
+  {% set memory_percent = memory_rate[:-2] %}
+{% endif %}
+
+{% block page_header %}
+<header class="view-heading monitor-heading">
+  <div class="page-intro">
+    <h1>{{ labels[module] }}</h1>
+    <p>호스트 상태와 자원 사용량을 확인합니다.</p>
+  </div>
+  <div class="page-actions monitor-actions">
+    <a class="quiet-button soc-health" href="{{ url_for('security_operations') }}"
+       data-health-url="{{ url_for('soc_health') }}" data-active="{{ 'yes' if collector.active else 'no' }}"
+       title="SSH 수집기의 최근 90초 동작 상태">
+      침해 대응 SOC <span class="collector-dot" aria-hidden="true"></span><span data-health-label>{{ collector.label }}</span>
+    </a>
+    <p class="live-status" data-monitor-status data-state="loading">
+      <span class="status-dot" aria-hidden="true"></span><span data-monitor-status-text>측정 대기 중</span>
+    </p>
+    <span class="visually-hidden" role="status" data-monitor-announcement></span>
+    <a class="quiet-button" data-monitor-refresh href="{{ refresh_url }}">{{ enterprise.icon('refresh') }} 새로고침</a>
+  </div>
+</header>
+{% endblock %}
+
+{% block page_intro %}
+<section class="monitor-overview" aria-labelledby="overview-title" data-monitor="{{ url_for('dashboard_metrics') }}">
+  <h2 class="visually-hidden" id="overview-title">서버 자원</h2>
+  {% if overview and not host_ready %}{{ ui.state_notice(overview.message, overview.state) }}{% endif %}
+  <div class="summary-strip surface monitor-metrics">
+    <article class="monitor-metric" data-resource="cpu">
+      <h3><span class="stat-glyph">{{ enterprise.icon('dashboard') }}</span> CPU 사용률</h3>
+      <strong data-metric="cpu">—</strong>
+      <p>1분 평균 부하 <span data-metric="load">{{ overview.rows[2][1].split(' / ')[0] if host_ready else '—' }}</span></p>
+    </article>
+    <article class="monitor-metric" data-resource="memory">
+      <h3><span class="stat-glyph">{{ enterprise.icon('services') }}</span> 메모리</h3>
+      <strong data-metric="memory">{{ memory_percent ~ '%' if host_ready else '—' }}</strong>
+      <p data-metric="memory-description">{{ memory_capacity if host_ready else '사용량 조회 대기' }}</p>
+    </article>
+    <article class="monitor-metric" data-resource="disk">
+      <h3><span class="stat-glyph">{{ enterprise.icon('files') }}</span> 루트 디스크</h3>
+      <strong data-metric="disk">{{ root_volume[4] if root_volume else '—' }}</strong>
+      <p data-metric="disk-description">{{ root_volume[3] ~ ' 사용 가능' if root_volume else '사용량 조회 대기' }}</p>
+    </article>
+    <article class="monitor-metric" data-resource="network">
+      <h3><span class="stat-glyph">{{ enterprise.icon('network') }}</span> 네트워크 전송률</h3>
+      <strong data-metric="network">—</strong>
+      <p data-metric="network-description">전체 인터페이스 · 루프백 제외</p>
+    </article>
+  </div>
+
+  <div class="monitor-visuals">
+    <section class="surface monitor-panel monitor-chart" aria-labelledby="trend-title">
+      <header class="surface-heading monitor-panel-header">
+        <div>
+          <h2 id="trend-title">실시간 자원 추이</h2>
+          <p>최근 60초 · 5초마다 갱신</p>
+        </div>
+        <div class="monitor-chart-controls" data-monitor-controls hidden>
+          <div class="monitor-tabs" role="group" aria-label="그래프 항목">
+            <button type="button" data-chart="resources" aria-pressed="true">자원</button>
+            <button type="button" data-chart="network" aria-pressed="false">네트워크</button>
+          </div>
+          <button type="button" class="button secondary compact" data-monitor-toggle>일시 정지</button>
+        </div>
+      </header>
+      <div class="monitor-chart-body">
+        <ul class="monitor-legend" aria-label="그래프 범례">
+          {% for label in ("CPU", "메모리", "루트 디스크") %}
+          <li data-series><span data-series-label>{{ label }}</span><strong data-series-value>—</strong></li>
+          {% endfor %}
+        </ul>
+        <div class="monitor-plot">
+          <canvas data-monitor-canvas role="img" aria-label="CPU, 메모리 및 루트 디스크 실시간 추이" aria-describedby="chart-keyboard-help"></canvas>
+          <span id="chart-keyboard-help" class="visually-hidden">좌우 화살표 키로 시점별 측정값을 확인합니다.</span>
+          <span class="visually-hidden" role="status" data-chart-announcement></span>
+          <p class="monitor-plot-message" data-monitor-message>서버 측정값을 기다리는 중입니다.</p>
+        </div>
+        <noscript><p>실시간 그래프를 보려면 JavaScript가 필요합니다.</p></noscript>
+      </div>
+    </section>
+    <section class="surface monitor-panel monitor-host" aria-labelledby="host-title">
+      <header class="surface-heading monitor-panel-header"><h2 id="host-title">호스트 정보</h2><span class="terminal-mark" aria-hidden="true">▤</span></header>
+      <div class="monitor-host-body">
+        <div class="host-identity"><strong>{{ overview.rows[0][1] if host_ready else '—' }}</strong><span>로컬 호스트</span></div>
+        <dl>
+          <div><dt>운영체제</dt><dd>{{ host.os }}</dd></div>
+          <div><dt>커널</dt><dd>{{ host.kernel }}</dd></div>
+          <div><dt>스왑</dt><dd data-metric="swap">—</dd></div>
+          <div><dt>가동 시간</dt><dd data-metric="uptime">{{ overview.rows[1][1] if host_ready else '—' }}</dd></div>
+          <div><dt>호스트 시각</dt><dd data-vm-clock>{{ updated_at }}</dd></div>
+        </dl>
+        <div class="memory-summary">
+          <label for="memory-meter">메모리 사용량</label>
+          <meter id="memory-meter" min="0" max="100"{% if host_ready %} value="{{ memory_percent }}"{% else %} hidden{% endif %}></meter>
+          <div><span data-memory-used>{{ memory_capacity.split(' / ')[0] ~ ' MiB' if host_ready else '—' }}</span> 사용 <span data-memory-available>—</span> 가용</div>
+        </div>
+      </div>
+    </section>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}<script src="{{ url_for('static', filename='soc-health.js') }}" defer></script><script src="{{ url_for('static', filename='monitor.js') }}" defer></script>{% endblock %}

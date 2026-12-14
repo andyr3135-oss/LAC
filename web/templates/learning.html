@@ -1,0 +1,13 @@
+{% extends "enterprise.html" %}
+{% block heading %}
+<header class="view-heading"><div><h1>학습 모드</h1><p>Linux 관리 절차와 대응하는 CLI 명령을 실습합니다.</p></div></header>
+{% endblock %}
+{% block content %}
+<section class="surface learning-group">
+  <h2>교재 실습</h2>
+  {% for key in lessons|by_menu_name %}<a href="{{ url_for('page', module=key) }}">{{ labels[key] }}{{ enterprise.icon('chevron') }}</a>{% endfor %}
+  <a href="{{ url_for('page', module='guide') }}">명령어 가이드{{ enterprise.icon('chevron') }}</a>
+</section>
+{% include "module_cards.html" %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='dashboard.js') }}" defer></script>{% endblock %}

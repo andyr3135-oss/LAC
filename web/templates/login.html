@@ -1,0 +1,31 @@
+{% import "enterprise_components.html" as enterprise %}
+<!doctype html>
+<html lang="ko" data-shell="enterprise">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#09090B">
+  <title>로그인 | Linux Admin Center</title>
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='enterprise.css') }}">
+</head>
+<body class="auth-page">
+  <main class="auth-main">
+    <section class="panel" aria-labelledby="login-title">
+      <span class="brand-sign">{{ enterprise.icon('brand') }}</span>
+      <h1 id="login-title">Linux Admin Center</h1>
+      {% if setup_required %}
+      <p class="notice" role="status">로컬 터미널에서 <code>python -m web.setup</code>을 실행해 관리자 암호를 설정한 뒤 서버를 다시 시작하세요.</p>
+      {% else %}
+      <p>로컬 관리자 계정으로 로그인합니다.</p>
+      {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+      <form class="change-form" method="post" action="{{ url_for('login') }}">
+        <input type="hidden" name="csrf" value="{{ token }}">
+        <label>관리자 암호<input type="password" name="password" autocomplete="current-password" maxlength="256" required autofocus></label>
+        <div><button type="submit">로그인</button></div>
+      </form>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

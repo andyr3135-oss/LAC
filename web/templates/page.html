@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% import "components.html" as ui with context %}
+{% block content %}
+  {% set identities = module in ("accounts", "groups") %}
+  {% if identities %}
+    <div class="identity-workspace">
+    {% set item_label = "그룹" if module == "groups" else "사용자" %}
+    <section class="panel selection-panel">
+      <nav class="identity-scope" aria-label="{{ item_label }} 표시 범위">
+        <a class="quiet-button" href="{{ url_for('page', module=module) }}"{% if not all_identities %} aria-current="page"{% endif %}>{{ '사용자 소속 그룹' if module == 'groups' else '일반 사용자' }}</a>
+        <a class="quiet-button" href="{{ url_for('page', module=module, scope='all') }}"{% if all_identities %} aria-current="page"{% endif %}>전체 {{ item_label }}</a>
+      </nav>
+      {% if not all_identities %}
+      <ul class="identity-list" aria-label="{{ choices.title }}">
+        {% for row in choices.rows %}
+        <li><a href="{{ url_for('page', module=module, **{selection_key:row[0]}) }}"{% if selected == row[0] %} aria-current="true"{% endif %}>
+          {{ enterprise.icon(module) }} <strong>{{ row[0] }}</strong><small>{% if module == 'groups' %}{{ row[2] }} · {% endif %}{{ 'GID' if module == 'groups' else 'UID' }} {{ row[1] }}</small>
+        </a></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <form class="selection-form" method="get" action="{{ url_for('page', module=module) }}">
+        <input type="hidden" name="scope" value="all">
+        {% if query %}<input type="hidden" name="q" value="{{ query }}">{% endif %}
+        <label for="account-picker">{{ item_label }} 선택</label>
+        <div class="selection-field">
+          <select id="account-picker" name="{{ selection_key }}" required {% if choices.state != "ok" %}disabled{% endif %}>
+            <option value="">{{ "그룹을" if module == "groups" else "사용자를" }} 선택하세요</option>
+            {% for row in choices.rows|sort(attribute=0) %}
+              <option value="{{ row[0] }}"{% if selected == row[0] %} selected{% endif %}>{{ row[0] }} · {{ "GID" if module == "groups" else "UID" }} {{ row[1] }}</option>
+            {% endfor %}
+          </select>
+          <button {% if choices.state != "ok" %}disabled{% endif %}>조회</button>
+        </div>
+      </form>
+      {% endif %}
+      {% if choices.state != "ok" %}{{ ui.state_notice(choices.message, choices.state) }}{% endif %}
+      {% if query %}<p class="active-search">검색어 <strong>{{ query }}</strong> <a href="{{ url_for('page', module=module) }}">지우기</a></p>{% endif %}
+      <details class="selection-search">
+        <summary>전체 {{ item_label }} 검색</summary>
+        <form class="selection-field" method="get" action="{{ url_for('page', module=module) }}">
+          <label class="visually-hidden" for="selection-query">검색어</label>
+          <input type="search" id="selection-query" name="q" maxlength="120" value="{{ query }}"
+                 placeholder="{{ '그룹 이름 또는 GID' if module == 'groups' else '계정 이름' }}">
+          <button class="secondary">검색</button>
+        </form>
+      </details>
+    </section>
+    <div class="resource-stack">
+    {% if not selected %}<section class="surface"><h2 class="surface-heading">{{ item_label }} 상세</h2><p class="inspector-empty">목록에서 {{ '그룹을' if module == 'groups' else '사용자를' }} 선택하세요.</p></section>{% endif %}
+  {% elif module == "logs" %}
+    <form class="controls" method="get" action="{{ url_for('page', module=module) }}">
+      <label>서비스 <input name="unit" maxlength="128" value="{{ unit }}" placeholder="ssh.service"></label>
+      <label>최소 심각도 <select name="priority"><option value="">전체</option>
+      {% for level in priorities %}<option {% if level == priority %}selected{% endif %}>{{ level }}</option>{% endfor %}
+      </select></label>
+      <label>시간 범위 <select name="window"><option value="">전체</option>
+      {% for key, (_, label) in journal_windows.items() %}<option value="{{ key }}"{% if key == window %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></label>
+      <label>키워드 <input name="keyword" maxlength="120" value="{{ keyword }}"></label>
+      <button>조회</button>
+    </form>
+  {% endif %}
+
+  {% if module == "guide" %}
+    <div class="disclosure-list">
+    {% for label, explanation, commands, lab_key in guide %}
+      <details class="panel disclosure" data-drawer-section>
+        <summary>{{ label }}</summary>
+        <div class="disclosure-content"><p>{{ explanation }}</p>
+        {% for command in commands %}<pre><code>{{ command }}</code></pre>{% endfor %}
+        {% if lab_key %}<a href="{{ url_for('page', module=lab_key) }}">실습 절차 보기</a>{% endif %}
+        </div>
+      </details>
+    {% endfor %}
+    </div>
+  {% endif %}
+
+  {% block page_intro %}{% endblock %}
+
+  {% for table in tables %}
+    {% set filterable = module in ("processes", "network", "dashboard") %}
+    {% set state_column = {"processes": 2}.get(module) %}
+    {% set name_column = {"accounts": 0, "groups": 0, "processes": 5, "dashboard": 0}.get(module) %}
+    {% if module == "network" and table.columns[0] == "이름" %}{% set name_column = 0 %}{% endif %}
+    {% set numeric_columns = {"dashboard": (1, 2, 3, 4), "processes": (3, 4)}.get(module, ()) %}
+    {% set group_details = module == "groups" and loop.first and table.state == "ok" %}
+    {% set user_details = module == "accounts" and loop.first and table.state == "ok" %}
+    {% set group_members = module == "groups" and table.title == "보조 그룹 소속 계정" %}
+    {% set user_memberships = module == "accounts" and table.title == "그룹 소속" and tables[0].state == "ok" and tables[0].rows[0][1]|int in regular_uids %}
+    <section class="surface data-panel" {% if module == 'dashboard' %}id="filesystem"{% endif %}{% if filterable and table.state == "ok" %} data-table-panel{% endif %}>
+      <div class="surface-heading">
+        <h2>{{ selected if group_details or user_details else table.title }}</h2>
+        {% if group_members %}
+          <a class="button primary-link" data-drawer-link href="{{ url_for('manage', operation='member-add', group=selected, focus='group') }}">구성원 추가</a>
+        {% elif user_memberships %}
+          <div class="detail-actions">
+            <a class="button secondary compact" data-drawer-link href="{{ url_for('manage', operation='primary-group', user=selected, focus='user') }}">기본 그룹 변경</a>
+            <a class="button primary-link" data-drawer-link href="{{ url_for('manage', operation='member-add', user=selected, focus='user') }}">보조 그룹 추가</a>
+          </div>
+        {% elif table.state == "ok" and not group_details and not user_details %}
+          <span>{{ table.rows|length }}건</span>
+        {% endif %}
+      </div>
+      {% if module == "groups" and table.title == "기본 그룹 소속 계정" %}
+        <p class="membership-note">기본 그룹을 바꾸려면 해당 사용자 상세에서 변경하세요.</p>
+      {% endif %}
+      {% if filterable and table.state == "ok" %}
+      <div class="view-toolbar" data-table-tools hidden>
+        <label class="search-control">{{ enterprise.icon('search') }}<span class="visually-hidden">표 검색</span><input type="search" data-table-query placeholder="이 표에서 검색"></label>
+        {% if state_column is not none %}
+        <label>상태<select data-table-filter><option value="">전체 상태</option></select></label>
+        {% endif %}
+        <output data-table-count aria-live="polite"></output>
+      </div>
+      {% endif %}
+      {% if table.state == "ok" %}
+      <div class="table-scroll{% if module in ('logs', 'processes', 'dashboard', 'network') %} tall-table{% endif %}"
+           tabindex="0" role="region" aria-label="{{ table.title }}"><table class="data-grid resource-grid" aria-label="{{ table.title }}">
+        <thead><tr>{% for heading in table.columns %}
+          <th scope="col"{% if loop.index0 in numeric_columns %} class="numeric-value"{% endif %}{% if module == "processes" %} data-sort="{{ 'number' if loop.index0 in (0, 3, 4) else 'text' }}"{% if loop.index0 == name_column %} aria-sort="ascending"{% endif %}{% endif %}>{{ heading }}</th>
+        {% endfor %}
+          {% if group_members or user_memberships %}<th scope="col" class="member-action">관리</th>{% endif %}
+        </tr></thead>
+        <tbody>
+        {% for row in (table.rows|sort(attribute=name_column) if name_column is not none else table.rows) %}
+          <tr{% if state_column is not none and row|length > state_column %} data-row-state="{{ row[state_column] }}"{% endif %}>{% for value in row %}
+            <td{% if module == "logs" %} class="log-line"{% elif module == "processes" and loop.index0 in (0, 5) %} class="technical-value"{% elif loop.index0 in numeric_columns %} class="numeric-value"{% endif %}>
+            {% if loop.first and table.title == "그룹 소속" and value != "이름 미확인" %}
+              <a href="{{ url_for('page', module='groups', group=value) }}">{{ value }}</a>
+            {% elif loop.first and module == "groups" and table.title in ("기본 그룹 소속 계정", "보조 그룹 소속 계정") and row[1] != "—" %}
+              <a href="{{ url_for('page', module='accounts', user=value) }}">{{ value }}</a>
+            {% elif loop.index0 == state_column or module == "network" and table.columns[loop.index0] == "상태" %}
+              {{ ui.status(value, {"active": "ok", "failed": "error", "activating": "warning", "deactivating": "warning", "up": "ok", "down": "warning", "listen": "ok"}.get(value|lower, "neutral")) }}
+            {% else %}{{ value }}{% endif %}
+            </td>
+          {% endfor %}
+          {% for column in table.columns[row|length:] %}<td>—</td>{% endfor %}
+          {% if group_members %}
+            <td class="member-action">{% if row[1]|int(-1) in regular_uids %}
+              <a class="remove-link" data-drawer-link href="{{ url_for('manage', operation='member-remove', group=selected, user=row[0], focus='group') }}" aria-label="{{ row[0] }} 구성원 제거">제거</a>
+            {% else %}—{% endif %}</td>
+          {% elif user_memberships %}
+            <td class="member-action">{% if row[2] == "보조" %}
+              <a class="remove-link" data-drawer-link href="{{ url_for('manage', operation='member-remove', group=row[0], user=selected, focus='user') }}" aria-label="{{ row[0] }} 그룹에서 제거">제거</a>
+            {% else %}—{% endif %}</td>
+          {% endif %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      {% if filterable %}<p class="notice empty" data-table-empty hidden>검색 또는 상태 조건과 일치하는 행이 없습니다.</p>{% endif %}
+      {% else %}
+      {{ ui.state_notice(table.message, table.state) }}
+      {% endif %}
+      {% if group_details and table.rows[0][1]|int in regular_gids %}
+      <details class="selection-search detail-settings">
+        <summary>그룹 설정</summary>
+        <div class="detail-actions">
+          <a class="button secondary compact" data-drawer-link href="{{ url_for('manage', operation='group-rename', group=selected, focus='group') }}">이름 변경</a>
+          <a class="button secondary compact remove-link" data-drawer-link href="{{ url_for('manage', operation='group-delete', group=selected, focus='group') }}">그룹 제거</a>
+        </div>
+      </details>
+      {% elif user_details and table.rows[0][1]|int in regular_uids and table.rows[0][1]|int != console_uid %}
+      <details class="selection-search detail-settings">
+        <summary>사용자 설정</summary>
+        <div class="detail-actions">
+          <a class="button secondary compact remove-link" data-drawer-link href="{{ url_for('manage', operation='user-delete', user=selected, focus='user') }}">계정 제거</a>
+        </div>
+      </details>
+      {% endif %}
+    </section>
+  {% endfor %}
+  {% if identities %}</div></div>{% endif %}
+  {% block page_outro %}{% endblock %}
+{% endblock %}

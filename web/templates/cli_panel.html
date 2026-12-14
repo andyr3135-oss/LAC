@@ -1,0 +1,24 @@
+{% set heading_id = "drawer-cli-title" if drawer_request else "cli-title" %}
+<aside class="cli-panel" aria-labelledby="{{ heading_id }}">
+  <header class="cli-header">
+    <span class="cli-symbol" aria-hidden="true">&gt;_</span>
+    <div><h2 id="{{ heading_id }}">CLI 실행 기록</h2><p>이번 화면 요청</p></div>
+  </header>
+  <div class="cli-stream" tabindex="0" role="region" aria-label="실행 기록">
+    {% if cli_events %}
+    <ol>
+      {% for event in cli_events %}
+      <li data-kind="{{ event.kind }}" data-state="{{ event.state }}">
+        <code>{% if event.kind == "command" %}<span aria-hidden="true">$ </span>{% endif %}{{ event.label }}</code>
+        <div class="cli-event-meta">
+          <span>{{ "데이터 원본" if event.kind == "source" else "명령" }}</span>
+          <span>{{ cli_states.get(event.state, "오류") }} · {{ event.ms }} ms</span>
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="cli-empty">{{ cli_note or "이 요청에서 실행한 Linux 명령이 없습니다." }}</p>
+    {% endif %}
+  </div>
+</aside>

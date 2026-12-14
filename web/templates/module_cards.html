@@ -1,0 +1,30 @@
+<section class="module-directory" aria-labelledby="modules-title">
+  <div class="directory-heading">
+    <h2 id="modules-title">관리 기능 실습</h2>
+    <div class="order-controls" hidden>
+      <button type="button" class="secondary compact" data-reset hidden>기본 순서로</button>
+      <button type="button" class="secondary compact" data-edit aria-pressed="false">순서 편집</button>
+    </div>
+  </div>
+  <div class="category-bar" role="group" aria-label="관리 기능 분류" hidden>
+    <button type="button" data-filter="all" aria-pressed="true">전체</button>
+    {% for key, label, entries in categories|sort(attribute=1) %}
+    <button type="button" data-filter="{{ key }}" aria-pressed="false">{{ label }}</button>
+    {% endfor %}
+  </div>
+  <p class="order-help" hidden>카드를 끌어 놓거나 화살표를 눌러 순서를 바꾸세요. 변경한 순서는 이 브라우저에 저장됩니다.</p>
+  <ul class="module-grid">
+  {% for key, category in module_cards %}
+    <li class="module-card" data-module="{{ key }}" data-category="{{ category }}">
+      <h3><a href="{{ url_for('learning_module', module=key) }}">{{ labels[key] }}{{ enterprise.icon('chevron') }}</a></h3>
+      <p>{{ labs[key].description }}</p>
+      <p class="lab-mode">{{ labs[key].mode }}</p>
+      <div class="move-buttons" hidden>
+        <button type="button" data-move="-1" aria-label="{{ labels[key] }} 앞으로 이동">←</button>
+        <button type="button" data-move="1" aria-label="{{ labels[key] }} 뒤로 이동">→</button>
+      </div>
+    </li>
+  {% endfor %}
+  </ul>
+  <p class="visually-hidden" role="status" data-order-status></p>
+</section>

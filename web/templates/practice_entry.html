@@ -1,0 +1,7 @@
+{% if module in practical_modules %}
+<section class="panel">
+  <h2>웹 실습</h2>
+  <p>작업을 선택하고 실행 결과와 확인 명령을 같은 패널에서 확인하세요.</p>
+  <a class="button primary-link" data-drawer-link href="{{ url_for('practice', module=module) }}">실습 시작</a>
+</section>
+{% endif %}
