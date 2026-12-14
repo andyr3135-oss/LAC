@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "components.html" as ui with context %}
 {% block content %}
+  {% include "basic_controls.html" %}
   {% set identities = module in ("accounts", "groups") %}
   {% if identities %}
     <div class="identity-workspace">
@@ -89,6 +90,7 @@
   {% for table in (tables|reverse if module == "processes" else tables) %}
     {% set tasks = module == "processes" and table.columns[0] == "PID" %}
     {% set sockets = module == "processes" and table.columns[0] == "로컬 주소:포트" %}
+    {% set inventory = module == "packages" and table.title == "설치된 패키지" %}
     {% set tools = module == "packages" and table.title == "운영 도구" %}
     {% set filterable = not tools and module in ("processes", "network", "dashboard", "storage", "packages") %}
     {% set state_column = {"processes": 2}.get(module) %}
@@ -131,7 +133,7 @@
         <thead><tr>{% for heading in table.columns %}
           <th scope="col"{% if loop.index0 in numeric_columns %} class="numeric-value"{% endif %}{% if module == "processes" %} data-sort="{{ 'number' if loop.index0 in ((3,) if sockets else (0, 3, 4)) else 'text' }}"{% if loop.index0 == name_column %} aria-sort="ascending"{% endif %}{% endif %}>{{ heading }}</th>
         {% endfor %}
-          {% if tasks or tools or group_members or user_memberships %}<th scope="col" class="member-action">관리</th>{% endif %}
+          {% if inventory or tasks or tools or group_members or user_memberships %}<th scope="col" class="member-action">관리</th>{% endif %}
         </tr></thead>
         <tbody>
         {% for row in (table.rows|sort(attribute=name_column) if name_column is not none else table.rows) %}
@@ -150,7 +152,9 @@
             </td>
           {% endfor %}
           {% for column in table.columns[row|length:] %}<td>—</td>{% endfor %}
-          {% if tasks %}
+          {% if inventory %}
+            <td class="member-action"><a data-drawer-link href="{{ url_for('manage', operation='package-upgrade', upgrade=row[0]) }}" aria-label="{{ row[0] }} 업데이트 확인">업데이트 확인</a></td>
+          {% elif tasks %}
             <td class="member-action">{% if row[0] in eligible_pids %}
               <a class="remove-link" data-drawer-link href="{{ url_for('manage', operation='process-term', pid=row[0]) }}" aria-label="{{ row[5] }} PID {{ row[0] }} 종료 요청">종료 요청</a>
             {% else %}—{% endif %}</td>
@@ -188,6 +192,9 @@
       <details class="selection-search detail-settings">
         <summary>사용자 설정</summary>
         <div class="detail-actions">
+          {% for op in ('user-lock', 'user-unlock') %}
+          <a class="button secondary compact" data-drawer-link href="{{ url_for('manage', operation=op, user=selected, focus='user') }}">{{ control_labels[op][0] }}</a>
+          {% endfor %}
           <a class="button secondary compact remove-link" data-drawer-link href="{{ url_for('manage', operation='user-delete', user=selected, focus='user') }}">계정 제거</a>
         </div>
       </details>

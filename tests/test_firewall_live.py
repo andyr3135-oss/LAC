@@ -20,7 +20,7 @@ class FirewallLiveTests(unittest.TestCase):
         tools = patch.object(firewall, "available", return_value=True)
         tools.start()
         self.addCleanup(tools.stop)
-        self.run_command = patch.object(firewall, "run", return_value="Rule added")
+        self.run_command = patch.object(firewall, "run", return_value="verified")
         self.execute = self.run_command.start()
         self.addCleanup(self.run_command.stop)
 
@@ -42,7 +42,7 @@ class FirewallLiveTests(unittest.TestCase):
         self.assertIn("실제 UFW 명령 완료", self.client.get(result.location).get_data(as_text=True))
         self.assertEqual(self.client.post("/firewall/apply", data=data).status_code, 409)
         self.execute.assert_called_once_with(
-            "/usr/bin/pkexec", "--disable-internal-agent", "/usr/sbin/ufw",
+            "/usr/bin/pkexec", "--disable-internal-agent", firewall.basic_controls.HELPER, "firewall",
             "deny", "8443/tcp", timeout=75,
         )
         self.assertEqual(audit.history(self.db)[1][3], audit.OUTCOME)
@@ -66,10 +66,10 @@ class FirewallLiveTests(unittest.TestCase):
 
     def test_cli_keeps_firewall_command_after_redirect(self):
         data = self.preview()
-        with patch.object(firewall, "run", system.run), patch.object(system, "_run", return_value="Rule added"):
+        with patch.object(firewall, "run", system.run), patch.object(system, "_run", return_value="verified"):
             response = self.client.post("/firewall/apply", data=data, follow_redirects=True)
         self.assertIn(
-            "/usr/bin/pkexec --disable-internal-agent /usr/sbin/ufw deny 8443/tcp",
+            f"/usr/bin/pkexec --disable-internal-agent {firewall.basic_controls.HELPER} firewall deny 8443/tcp",
             response.get_data(as_text=True),
         )
         self.assertNotIn(
@@ -100,7 +100,7 @@ class FirewallLiveTests(unittest.TestCase):
                         "source": "192.0.2.200"}
             self.assertEqual(self.client.post("/firewall/apply", data=approval).status_code, 303)
             self.execute.assert_called_once_with("/usr/bin/pkexec", "--disable-internal-agent",
-                                                 "/usr/sbin/ufw", *command.split()[1:], timeout=75)
+                                                 firewall.basic_controls.HELPER, "firewall", *command.split()[1:], timeout=75)
             self.execute.reset_mock()
         for scope, source in (("host", ""), ("host", "192.0.2.0/24"), ("host", "any"), ("all", "192.0.2.8")):
             self.assertEqual(self.client.post("/firewall", data={**data, "scope": scope,

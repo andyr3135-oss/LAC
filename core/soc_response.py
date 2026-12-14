@@ -24,7 +24,8 @@ def rule(source):
 def ufw(*args):
     if not firewall.available():
         raise Conflict("UFW 또는 PolicyKit 관리자 인증을 사용할 수 없습니다.")
-    return system.run(privilege.PKEXEC, "--disable-internal-agent", firewall.UFW, *args,
+    command = (firewall.UFW, *args) if args == ("status", "numbered") else (firewall.basic_controls.HELPER, "firewall", *args)
+    return system.run(privilege.PKEXEC, "--disable-internal-agent", *command,
                       timeout=privilege.AUTH_TIMEOUT)
 
 

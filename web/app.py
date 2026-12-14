@@ -18,7 +18,7 @@ from flask import Flask, abort, g, jsonify, redirect, render_template, request, 
 from core import activity, audit, auth, files, file_tools, firewall, handover, management, practical, soc, soc_monitor, soc_response, telemetry
 from core.modules import GUIDE, MODULES
 from core import system
-from core import process_control
+from core import process_control, basic_controls as controls
 from core.system import service_boot_states, JOURNAL_WINDOWS, PRIORITIES, ReadError, journal, run_result
 from web.settings import port, require_unprivileged, state_directory
 from web.learning import CATEGORIES, LABS, LESSONS, LESSON_COMMANDS, WORK_RECORD
@@ -74,7 +74,7 @@ def create_app(config=None):
     data = state_directory()
     app.config.update(
         SECRET_KEY=secrets.token_hex(32),
-        MAX_CONTENT_LENGTH=4096,
+        MAX_CONTENT_LENGTH=110000,
         AUDIT_DB=Path(os.environ.get("LAC_AUDIT_DB", data / "audit.sqlite3")),
         AUTH_DB=data / "auth.sqlite3",
         AUTH_ENABLED=None,
@@ -118,6 +118,10 @@ def create_app(config=None):
     @app.context_processor
     def navigation_context():
         return {
+            "high_risk": management.HIGH_RISK,
+            "shortcuts": controls.SHORTCUTS, "control_labels": management.ACTIONS,
+            "pending_change": controls.pending() if getattr(g, "lac_authenticated", False) or app.testing else None,
+            "helper_ready": controls.installed(),
             "labels": WEB_LABELS, "navigation": WEB_NAVIGATION,
             "labs": LABS, "categories": CATEGORIES, "lessons": LESSONS,
             "menu_search_keys": MENU_SEARCH_KEYS, "module_cards": MODULE_CARDS,
@@ -129,6 +133,8 @@ def create_app(config=None):
 
     @app.before_request
     def local_host_only():
+        if request.endpoint not in ("preview_management", "apply_management") and (request.content_length or 0) > 4096:
+            abort(413)
         if request.host.partition(":")[0].lower() not in ("localhost", "127.0.0.1"):
             abort(400)
         if not (app.testing and app.config.get("ARCHIVE_TESTS")):
@@ -709,8 +715,20 @@ def create_app(config=None):
 
     def render_management(action, error=None, status=200, prepared=None, review=None, values=None):
         fields = management.ACTIONS[action][1]
+        devices = []
+        if "device" in fields and prepared is None:
+            try:
+                devices = list(controls.partitions().values())
+            except (ReadError, ValueError):
+                error = "파티션을 조회할 수 없습니다."
         if values is None:
             values = request.form if request.method == "POST" else request.args
+        if action == "file-edit" and request.method == "GET" and values.get("path"):
+            try:
+                text, revision, _ = controls.read_text(values["path"])
+                values = dict(values, content=text, revision=revision)
+            except (ValueError, OSError) as exc:
+                error = str(exc)
         focus = values.get("focus")
         if focus not in ("user", "group"):
             focus = None
@@ -768,6 +786,8 @@ def create_app(config=None):
             drawer_title=management.ACTIONS[action][0],
             action=action, actions=management.ACTIONS, service_actions=management.MODULE_ACTIONS["services"], field_labels=management.FIELDS, fields=fields,
             managed_packages=management.MANAGED_PACKAGES,
+            devices=devices, jobs=controls.LABELS, needs_helper=action in controls.ADMIN,
+            schedules=controls.schedules() if not request.headers.get("X-LAC-Drawer") else None,
             values=values, focus=focus, back=back,
             profiles=profiles, profile_error=profile_error,
             identity_options=identity_options, identity_error=identity_error, error=error,
@@ -790,7 +810,7 @@ def create_app(config=None):
         if action not in management.ACTIONS or not valid_csrf():
             abort(400)
         values = {field: request.form.get(field, "") for field in management.ACTIONS[action][1]}
-        values = {field: value if field in {"path", "new_name"} else value.strip() for field, value in values.items()}
+        values = {field: value if field in {"path", "new_name", "content"} else value.strip() for field, value in values.items()}
         if request.form.get("focus") in ("user", "group"):
             values["focus"] = request.form["focus"]
         try:
@@ -805,7 +825,7 @@ def create_app(config=None):
         except sqlite3.Error:
             return render_management(action, "감사 기록을 저장할 수 없습니다.", 503)
         session["system_preview"] = {
-            "entry": entry, "action": action, "values": values,
+            "entry": entry, "action": action, "values": {k: v for k, v in values.items() if k != "content"},
             "identity": list(prepared.target_identity) if prepared.target_identity is not None else None,
         }
         return render_management(action, prepared=prepared, review=entry, values=values)
@@ -819,6 +839,12 @@ def create_app(config=None):
                 or request.form.get("entry", type=int) != review["entry"]):
             abort(400)
         action, values, entry = review["action"], review["values"], review["entry"]
+        if action == "file-edit":
+            if "content" not in request.form:
+                abort(400)
+            values = dict(values, content=request.form["content"])
+        if action in ("keep", "restore") and review["identity"][-1] == "firewall" and not app.config["FIREWALL_LIVE"]:
+            abort(403)
         database = app.config["AUDIT_DB"]
         try:
             prepared = management.plan(action, values)
@@ -840,10 +866,10 @@ def create_app(config=None):
         first_event = len(trail)
         try:
             outcome = management.execute(prepared, values)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, ReadError) as exc:
             outcome = f"실패 · {exc}"
         verification = None
-        if (action in management.FILE_MUTATIONS or action == "process-term") and not outcome.startswith("실패"):
+        if (action in management.FILE_MUTATIONS or action == "process-term" or action in controls.ACTIONS or action in controls.GUARDED) and not outcome.startswith("실패"):
             verification = {"output": outcome, "returncode": None,
                             "verified": outcome.startswith("실제 변경 완료")}
         if action in management.MODULE_ACTIONS["services"] and outcome.startswith("실제 변경 완료"):
@@ -865,7 +891,7 @@ def create_app(config=None):
             return render_management(action, "감사 기록을 갱신할 수 없습니다. 현재 설정을 확인하세요.", 503)
         session["system_result"] = {
             "entry": audit_id, "command": prepared.command, "verify": prepared.verification,
-            "outcome": outcome, "events": activity.events.get(), "values": values,
+            "outcome": outcome, "events": activity.events.get(), "values": review["values"],
         }
         return redirect(url_for("manage", operation=action, result=audit_id), code=303)
 

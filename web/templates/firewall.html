@@ -2,6 +2,7 @@
 {% import "components.html" as ui with context %}
 {% import "enterprise_components.html" as flow %}
 {% block content %}
+  {% if drawer_request and entry and not is_preview %}{% include "pending_change.html" %}{% endif %}
   {{ flow.workflow(('규칙 작성', '규칙 미리보기', '적용 결과'), (1 if is_preview else 2) if entry else 0) }}
   {% if not drawer_request %}
   <section class="panel">
@@ -29,12 +30,12 @@
   {% endif %}
   {% if not entry or is_preview %}
   {% if can_apply %}
-  <p class="notice empty">규칙을 확인한 뒤 관리자 인증으로 Ubuntu의 UFW 설정에 실제로 추가할 수 있습니다.</p>
+  <p class="notice empty">활성 UFW 정책을 백업하고 규칙을 추가합니다. 3분 내에 유지하지 않으면 복구합니다. 대기 중에는 다른 규칙을 수정하지 마세요.</p>
   {% else %}
   <p class="notice simulation"><strong>SIMULATION</strong> · 제안한 규칙을 검토할 수 있습니다.</p>
   {% endif %}
   {% endif %}
-  {% if live and not can_apply %}<p class="notice error">실제 적용에 필요한 pkexec 또는 UFW를 실행할 수 없습니다.</p>{% endif %}
+  {% if live and not can_apply %}<p class="notice error">실제 적용에 필요한 권한 도구 또는 UFW를 실행할 수 없습니다.</p>{% endif %}
   {% if not drawer_request %}
   <details class="panel disclosure" data-drawer-url="{{ url_for('page', module='firewall', scope=values.get('scope'), source=values.get('source'), port=values.get('port'), action=values.get('action'), protocol=values.get('protocol')) }}"{% if error or values.get('scope') == 'host' %} open{% endif %}>
     <summary>방화벽 규칙 추가</summary>

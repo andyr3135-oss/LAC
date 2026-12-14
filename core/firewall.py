@@ -3,14 +3,14 @@ import ipaddress
 import re
 from pathlib import Path
 
-from core import privilege
+from core import privilege, basic_controls
 from core.system import ReadError, run
 
 UFW = "/usr/sbin/ufw"
 
 
 def available():
-    return privilege.available(UFW)
+    return privilege.available(UFW) and basic_controls.installed()
 
 
 def rule_args(protocol, port, action, source=None):
@@ -45,11 +45,13 @@ def apply(rule):
     if not available():
         return "실패 · pkexec 또는 UFW를 실행할 수 없습니다."
     try:
-        run(privilege.PKEXEC, "--disable-internal-agent", UFW, *args,
+        result = run(privilege.PKEXEC, "--disable-internal-agent", basic_controls.HELPER, "firewall", *args,
             timeout=privilege.AUTH_TIMEOUT)
     except ReadError as exc:
         return privilege.failure(exc)
-    return "실제 UFW 명령 완료 · 규칙 및 방화벽 활성 상태를 확인하세요."
+    if result.strip() != "verified":
+        return "결과 미확인 · 복구 예약 및 정책을 확인하세요."
+    return "실제 UFW 명령 완료 · 3분 내에 변경을 유지하지 않으면 자동 복구합니다."
 
 
 def backend(program):

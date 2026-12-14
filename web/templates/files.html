@@ -55,7 +55,8 @@
           {% set editable = entry.owner == uid and (entry.directory or entry.regular) and path|length <= 240 %}
           {% set kind = '폴더' if entry.directory else '일반 파일' if entry.regular else '링크 또는 특수 파일' %}
           <tr role="row" data-file-item data-name="{{ entry.name }}" data-path="{{ path }}" data-kind="{{ kind }}" data-mode="{{ entry.mode }}" data-octal="{{ entry.mode_octal }}" data-owner="{{ entry.owner }}" data-group="{{ entry.group }}" data-size="{{ entry.size if entry.size is not none else '' }}" data-modified="{{ entry.modified }}"
-              {% if editable %}data-permissions="{{ url_for('manage', operation='permissions', path=path) }}"{% endif %}
+              {% if editable and entry.regular and entry.size <= 16384 %}data-edit="{{ url_for('manage', operation='file-edit', path=path) }}"{% endif %}
+              {% if editable %}data-ownership="{{ url_for('manage', operation='file-owner', path=path) }}" data-permissions="{{ url_for('manage', operation='permissions', path=path) }}"{% endif %}
               {% if editable and file_mutations %}data-rename="{{ url_for('manage', operation='file-rename', path=path) }}" data-delete="{{ url_for('manage', operation='file-delete', path=path) }}"{% endif %}
               {% if entry.directory and editable %}data-folder="{{ url_for('browse_files', path=path) }}"{% endif %}>
             <td role="cell" class="select-column"><input type="checkbox" data-file-check {% if entry.regular and editable %}name="file" value="{{ entry.name }}" form="selection-archive"{% endif %} aria-label="{{ entry.name }} 선택"></td>
@@ -92,6 +93,8 @@
         <p data-file-limitation hidden></p>
         <div class="action-row">
           <a class="quiet-button" data-file-action="permissions" data-drawer-link>{{ enterprise.icon('lock') }} 권한 변경</a>
+          <a class="quiet-button" data-file-action="edit" data-drawer-link>텍스트 편집</a>
+          <a class="quiet-button" data-file-action="ownership" data-drawer-link>소유자·그룹 변경</a>
           <a class="quiet-button" data-file-action="rename" data-drawer-link>이름 변경</a>
           <a class="quiet-button danger-link" data-file-action="delete" data-drawer-link>삭제</a>
         </div>
@@ -101,6 +104,8 @@
   <dialog class="context-panel" data-file-context aria-label="항목 작업">
     <a data-file-action="folder">{{ enterprise.icon('folder') }} 열기</a>
     <a data-file-action="permissions" data-drawer-link>{{ enterprise.icon('lock') }} 권한 변경</a>
+    <a data-file-action="edit" data-drawer-link>텍스트 편집</a>
+    <a data-file-action="ownership" data-drawer-link>소유자·그룹 변경</a>
     <a data-file-action="rename" data-drawer-link>이름 변경</a>
     <a class="danger-link" data-file-action="delete" data-drawer-link>삭제</a>
     <button type="button" data-file-context-select>선택 전환</button>

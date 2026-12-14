@@ -113,14 +113,27 @@ def capture(browser, app, output, expect):
                         expect(page.get_by_label("조사 범위")).to_have_value("urgent")
                         page.get_by_text("지금 분석", exact=True).click()
                         expect(page.get_by_role("status").filter(has_text="최근 분석 결과")).to_be_visible()
+                    elif path == "/manage":
+                        for label, expected in (("재부팅 예약", "shutdown -r +10"), ("APT 작업 예약", "systemd-run")):
+                            page.get_by_role("link", name=label, exact=True).click()
+                            drawer.locator("input[name=delay]").fill("10")
+                            drawer.get_by_role("button", name="변경 내용 확인").click()
+                            expect(drawer).to_contain_text(expected)
+                            page.keyboard.press("Escape")
                     elif path == "/packages":
+                        page.get_by_role("link", name="dpkg 업데이트 확인", exact=True).click()
+                        expect(drawer.locator("[name=upgrade]")).to_have_value("dpkg")
+                        page.keyboard.press("Escape")
                         page.locator("[data-table-query]").fill("dpkg")
-                        page.locator('a[aria-label^="tree "]').click()
+                        page.locator('a[aria-label^="tree "][href*="package="]').click()
                         expect(page.locator('#work-drawer select[name="package"]')).to_have_value("tree")
                         page.locator("#work-drawer").get_by_role("button", name="변경 내용 확인").click()
                         expect(page.locator("#work-drawer .change-summary")).to_contain_text("tree")
                     elif path == "/storage":
                         expect(page.locator('table[aria-label="블록 장치"]')).to_be_visible()
+                        page.get_by_role("link", name="읽기 전용 마운트").click()
+                        expect(drawer.locator("select[name=device]")).to_be_visible()
+                        page.keyboard.press("Escape")
                     elif path == "/firewall":
                         page.get_by_text("방화벽 규칙 추가", exact=True).first.click()
                         form = page.locator("#work-drawer form.controls").first
@@ -141,7 +154,15 @@ def capture(browser, app, output, expect):
                         page.go_back()
                     elif path == "/files":
                         expect(page.locator("[data-folder-tree] a").nth(1)).to_be_visible()
-                        page.locator('[name="file"]').first.check()
+                        report = page.locator('[data-name="release-report.txt"]')
+                        report.get_by_role("checkbox").check()
+                        page.locator(".file-inspector [data-file-action=edit]").click()
+                        expect(drawer.locator("textarea[name=content]")).to_have_value("Temporary browser test data\n")
+                        drawer.locator("textarea[name=content]").fill("Updated browser text")
+                        page.screenshot(path=output / f"editor-{theme}-{width}x{height}.png")
+                        drawer.get_by_role("button", name="변경 내용 확인").click()
+                        expect(drawer.locator("[data-confirm-command]")).to_be_visible()
+                        page.keyboard.press("Escape")
                         assert contrast(page, ".file-workspace .surface-heading h2", ".file-workspace") >= 4.5
                     elif path in ("/protection", "/file-backup", "/file-compression"):
                         title, panel = {"/protection": ("암호화", "암호화 및 복호화"),

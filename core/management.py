@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
-from core import files, privilege, process_control
+from core import files, privilege, process_control, basic_controls
 from core.activity import observe
 from core.files import owned_file
 from core.system import ACCOUNT_COLUMNS, ReadError, accounts, groups, run, run_result, table
@@ -20,6 +20,7 @@ SYSTEMCTL = "/usr/bin/systemctl"
 MANAGED_PACKAGES = ("btop", "htop", "iotop", "jq", "ncdu", "rsync", "sysstat", "tmux", "tree", "unzip", "zip")
 
 FIELDS = {
+    **basic_controls.FIELDS,
     "pid": ("프로세스 ID", "PID"),
     "user": ("사용자 이름", "student01"),
     "group": ("그룹 이름", "lab"),
@@ -35,6 +36,7 @@ FIELDS = {
 }
 
 ACTIONS = {
+    **basic_controls.ACTIONS,
     "process-term": ("프로세스 종료 요청", ("pid",)),
     "user-add": ("사용자 추가", ("user",)),
     "user-delete": ("사용자 제거", ("user",)),
@@ -59,6 +61,10 @@ ACTIONS = {
     "package-install": ("패키지 설치", ("package",)),
     "package-remove": ("패키지 제거", ("package",)),
 }
+HIGH_RISK = {"power-now", "reboot-now", "power-off", "power-reboot", "user-lock", "user-unlock",
+             "file-owner", "file-edit", "network-activate", "network-static", "network-dhcp", "disk-unmount",
+             "process-term", "file-delete", "member-remove", "user-delete", "group-delete", "package-remove",
+             "service-stop", "service-restart", "service-disable", "restore", "keep"}
 FILE_MUTATIONS = {"file-rename", "file-delete"}
 
 MODULE_ACTIONS = {
@@ -75,6 +81,7 @@ class Plan:
     verify: tuple
     note: str = ""
     target_identity: tuple | None = None
+    helper: tuple = ()
 
     @property
     def command(self):
@@ -86,7 +93,7 @@ class Plan:
 
     @property
     def requires_admin(self):
-        return self.target_identity is None
+        return bool(self.helper) or self.target_identity is None
 
 
 def identity_name(raw):
@@ -156,10 +163,10 @@ def identity_options(action, focus=None, selected=None):
         user_records = accounts()
         options["user"] = sorted(
             (name, f"{name} · UID {uid}") for name, uid, _, _, _ in user_records
-            if int(uid) in uid_range and (action != "user-delete" or int(uid) != os.geteuid())
+            if int(uid) in uid_range and (action not in ("user-delete", "user-lock", "user-unlock") or int(uid) != os.geteuid())
         )
     if "group" in fields and action != "group-add":
-        gid_range = regular_range("GID") if action in ("group-delete", "group-rename") else None
+        gid_range = regular_range("GID") if action in ("group-delete", "group-rename", "file-owner") else None
         group_records = groups()
         options["group"] = sorted(
             (name, f"{name} · GID {gid}") for name, gid, _ in group_records
@@ -215,6 +222,8 @@ def network_plan(action, values):
 
 
 def plan(action, values):
+    if action in basic_controls.ACTIONS:
+        return basic_controls.plan(action, values)
     if action == "process-term":
         pid = values["pid"]
         identity = process_control.target(pid)
@@ -222,7 +231,10 @@ def plan(action, values):
                     f"{identity[-1]} · 저장하지 않은 작업이 손실될 수 있습니다. 강제 종료하지 않습니다.",
                     identity)
     if action in MODULE_ACTIONS["network"]:
-        return network_plan(action, values)
+        request = network_plan(action, values)
+        extra = (request.args[-3], request.args[-1]) if action == "network-static" else ()
+        return Plan(request.args, request.verify, request.note + " 3분 내에 유지하지 않으면 원래 상태로 복구합니다.",
+                    None, (action, str(UUID(values["profile"])), *extra))
     if action in MODULE_ACTIONS["services"]:
         unit = values["unit"]
         if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@:-]{0,119}\.service", unit):
@@ -312,6 +324,8 @@ def plan(action, values):
 
 
 def execute(prepared, values):
+    if prepared.helper or prepared.args[0] in ("tee", basic_controls.UDISKS):
+        return basic_controls.execute(prepared, values)
     if prepared.args[0] == "kill":
         return process_control.terminate(prepared.target_identity)
     if prepared.args[0] in ("mv", "rm", "rmdir"):

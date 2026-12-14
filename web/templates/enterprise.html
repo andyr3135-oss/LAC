@@ -64,6 +64,7 @@
         </div>
       </header>
       <main id="main" tabindex="-1" class="enterprise-main">
+        {% include "pending_change.html" %}
         {% block heading %}{% endblock %}
         <nav class="workspace-sections" aria-label="이 화면의 섹션" data-workspace-sections hidden></nav>
         {% if error %}{{ ui.state_notice(error, "error") }}{% endif %}

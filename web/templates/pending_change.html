@@ -1,0 +1,11 @@
+{% if pending_change %}
+<section class="surface basic-controls" role="status">
+  <h2>{{ '방화벽' if pending_change.kind == 'firewall' else '네트워크' }} 변경 확인 · {{ pending_change.until }} 자동 복구 예정</h2>
+  <p>접속과 설정을 확인하세요. 시간이 지났다면 새로고침 후 복구 상태를 확인하세요.</p>
+  <div class="detail-actions">
+  {% for operation in ('keep', 'restore') %}
+    <a class="button secondary compact" data-drawer-link href="{{ url_for('manage', operation=operation) }}">{{ control_labels[operation][0] }}</a>
+  {% endfor %}
+  </div>
+</section>
+{% endif %}
