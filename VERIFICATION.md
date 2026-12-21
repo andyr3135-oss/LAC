@@ -138,3 +138,24 @@ Chromium에서 1920×1080, 1440×900, 1280×720, 1200×700에 라이트·다크�
 - 계정 보호와 잠금 상태, 소유권 계획, 전원 요청, 마운트 범위, APT 업데이트와 예약, 임시 UFW 규칙 파일 복구, NetworkManager 체크포인트, 타이머 실패 차단과 확인 만료는 대역 또는 입력 검증이다. 권한 도구를 설치하지 않았다. 실계정·운영 네트워크·전원·패키지·마운트 변경은 실행하지 않았다.
 - 가상환경의 python -m tests.check_console_browser 최종 종료 코드 0. Chromium 1920×1080, 1440×900, 1280×720, 1200×700에서 두 테마로 파일 편집·전원 예약·APT 예약 미리보기, 설치 패키지 선택과 파티션 선택 패널 등을 확인했다. 실제 적용 POST는 차단했다.
 - 1차에서 전원과 패키지 상태가 한 행에 섞이는 점을 확인했다. 2차에서 파일 편집 패널의 확인 버튼 강조를 보완하고 전원 및 예약 영역을 분리했다. 3차에서 작은 차콜 화면의 버튼 줄바꿈과 화이트 테마의 텍스트 편집·확인 버튼을 확인했다.
+
+## 2026-12-21 개인 LLM Wiki 근거 재확인
+
+관리 및 방화벽 실적용을 끄고 가상환경에서 아래 네 시험을 다시 실행해 모두 통과했다. 임시 DB, 모의 수집 결과, 시험 프로세스와 새 인터프리터를 사용했다.
+
+| 시험 | 재확인한 범위 |
+| --- | --- |
+| 교대 점검 | 서비스 조회를 거부하면 실패 서비스 수를 비워 두고 나머지 감사 집계는 보존한다. |
+| SSH 수집 이력 | 정상 0건, 기록 공백, 조회 한도, 오류를 구분한다. |
+| 조회 명령 | 종료 코드가 0이어도 출력이 비고 권한 거부 진단이 있으면 조회 실패로 처리한다. |
+| 서버 초기화 | Gunicorn 설정을 읽을 때 호스트 수집기 모듈을 미리 불러오지 않는다. |
+
+```bash
+LAC_ENABLE_ADMIN=0 LAC_ENABLE_FIREWALL=0 .venv/bin/python -B -m unittest -v \
+  tests.test_upgrade.UpgradeTests.test_handover_uses_counts_and_preserves_unavailable_state \
+  tests.test_soc.SocTests.test_poll_history_distinguishes_no_data_and_missing_poll \
+  tests.test_console.CollectorTests.test_permission_error_without_nonzero_exit_status \
+  tests.test_worker_loading.WorkerLoadingTests.test_config_leaves_collectors_for_worker
+```
+
+이번 재확인은 네 가지 회귀 조건에 한정된다. 권한 작업 실적용과 브라우저 동작은 각 항목의 기존 시험 범위를 참고한다.
