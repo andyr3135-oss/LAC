@@ -30,6 +30,20 @@ JOBS = {"refresh": (APT, "update"), "download": (APT, "--download-only", "--yes"
 BUS = ("/usr/bin/busctl", "call", "org.freedesktop.NetworkManager",
        "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager")
 
+# Both preview and the isolated root copy use these definitions. Only named
+# actions and their operands cross the boundary, never an executable or flags.
+MANAGED_PACKAGES = ("btop", "htop", "iotop", "jq", "ncdu", "rsync", "sysstat", "tmux", "tree", "unzip", "zip")
+SERVICE_OPS = ("start", "stop", "restart", "reload", "enable", "disable")
+MEMBERSHIP = ("member-add", "member-remove", "primary-group")
+ADMIN_FIELDS = {
+    "user-add": ("user",), "user-delete": ("user",),
+    "group-add": ("group",), "group-delete": ("group",), "group-rename": ("group", "new_group"),
+    **{action: ("user", "group") for action in MEMBERSHIP},
+    **{"service-" + op: ("unit",) for op in SERVICE_OPS},
+    "package-install": ("package",), "package-remove": ("package",),
+}
+PROTECTED_GROUPS = frozenset(("root", "sudo", "admin", "adm", "disk", "shadow", "lxd", "docker", "libvirt"))
+
 
 def check(condition):
     if not condition:
@@ -50,6 +64,76 @@ def minutes(value):
 
 def regular(number):
     return 1000 <= number < 60000
+
+
+def admin_command(action, operands):
+    if action not in ADMIN_FIELDS or len(operands) != len(ADMIN_FIELDS[action]):
+        raise ValueError("관리 작업과 입력 항목을 확인하세요.")
+    name = operands[0]
+    if action.startswith("service-"):
+        if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@:-]{0,119}\.service", name):
+            raise ValueError("서비스 이름을 name.service 형식으로 입력하세요.")
+        return (SYSTEMCTL, action.removeprefix("service-"), name)
+    if action.startswith("package-"):
+        if name not in MANAGED_PACKAGES:
+            raise ValueError("목록에서 패키지를 선택하세요.")
+        if action == "package-install":
+            return (APT, "--yes", "--no-remove", "--no-install-recommends", "install", "--", name)
+        return ("/usr/bin/dpkg", "--remove", "--", name)
+    for field, value in zip(ADMIN_FIELDS[action], operands):
+        if not re.fullmatch("[a-z_][a-z0-9_-]{0,31}", value):
+            raise ValueError("일반 사용자와 그룹의 이름을 확인하세요.")
+        if value == "root" or (field != "user" and value in PROTECTED_GROUPS):
+            raise ValueError("시스템 계정과 관리자 그룹은 변경할 수 없습니다.")
+    if action == "user-add":
+        return ("/usr/sbin/useradd", "--create-home", "--user-group", "--shell", "/bin/bash", name)
+    if action == "user-delete":
+        return ("/usr/sbin/userdel", name)
+    if action == "group-add":
+        return ("/usr/sbin/groupadd", name)
+    if action == "group-delete":
+        return ("/usr/sbin/groupdel", name)
+    if action == "group-rename":
+        return ("/usr/sbin/groupmod", "--new-name", operands[1], name)
+    team = operands[1]
+    return {
+        "member-add": ("/usr/sbin/usermod", "--append", "--groups", team, name),
+        "member-remove": ("/usr/bin/gpasswd", "--delete", name, team),
+        "primary-group": ("/usr/sbin/usermod", "--gid", team, name),
+    }[action]
+
+
+def admin_ids(uid, action, operands, user_lookup=pwd.getpwnam, group_lookup=grp.getgrnam):
+    """Bind an existing target at preview, confirmation and after authentication."""
+    if action == "user-add":
+        if os.path.lexists("/home/" + operands[0]):
+            raise ValueError("같은 이름의 홈이 남아 있습니다. 다른 이름을 선택하세요.")
+        return ()
+    if action in MEMBERSHIP or action == "user-delete":
+        person = user_lookup(operands[0])
+        if not regular(person.pw_uid) or person.pw_uid == uid:
+            raise ValueError("콘솔 실행 계정과 시스템 계정은 변경할 수 없습니다.")
+        if action == "user-delete":
+            return (person.pw_uid,)
+    if action in MEMBERSHIP or action in ("group-delete", "group-rename"):
+        team = group_lookup(operands[1] if action in MEMBERSHIP else operands[0])
+        if not regular(team.gr_gid):
+            raise ValueError("일반 그룹을 선택하세요.")
+        if action in MEMBERSHIP:
+            if person.pw_gid == team.gr_gid:
+                raise ValueError("이미 이 사용자의 기본 그룹입니다.")
+            return (person.pw_uid, person.pw_gid, team.gr_gid)
+        return (team.gr_gid,)
+    return ()
+
+
+def manage(uid, action, args):
+    fields = len(ADMIN_FIELDS[action])
+    operands = args[:fields]
+    command = admin_command(action, operands)
+    expected = admin_ids(uid, action, operands)
+    check(tuple(args[fields:]) == tuple(map(str, expected)))
+    call(*command, timeout=900 if action.startswith("package-") else 100)
 
 
 def owner_change(uid, relative, dev, inode, stamp, user, group):
@@ -188,7 +272,9 @@ def guarded(kind, args):
 
 
 def dispatch(uid, action, args):
-    if action in ("user-lock", "user-unlock"):
+    if action in ADMIN_FIELDS:
+        manage(uid, action, args)
+    elif action in ("user-lock", "user-unlock"):
         name, expected_uid = args
         person = pwd.getpwnam(name)
         check(re.fullmatch("[a-z_][a-z0-9_-]{0,31}", name) and regular(person.pw_uid))
@@ -250,6 +336,6 @@ if __name__ == "__main__":
         uid = int(os.environ.get("PKEXEC_UID", "-1"))
         check(regular(uid) or (uid == -1 and sys.argv[1] == "restore"))
         dispatch(uid, sys.argv[1], sys.argv[2:])
-        print("verified")
+        print("executed" if sys.argv[1] in ADMIN_FIELDS else "verified")
     except Exception:
         sys.exit(1)

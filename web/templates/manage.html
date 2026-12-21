@@ -3,7 +3,7 @@
 {% block content %}
   {% include "basic_controls.html" %}
   {% if drawer_request and result %}{% include "pending_change.html" %}{% endif %}
-  {% if needs_helper and not helper_ready %}<p class="notice simulation">전용 권한 도구 설치 전에는 미리보기만 가능합니다. 설치 방법은 README의 기본 제어 항목을 확인하세요.</p>{% endif %}
+  {% if needs_helper and not helper_ready %}<p class="notice simulation">현재 버전의 권한 도구가 필요합니다. 설치 전에는 미리보기만 가능합니다. README의 기본 제어 권한 도구 설치 항목을 확인하세요.</p>{% endif %}
   {{ flow.workflow(('작업 선택', '변경 미리보기', '실행 결과'), 1 if prepared else (2 if result else 0)) }}
   {% set action_label = actions[action][0] %}
   {% if back and not drawer_request %}<a class="context-back" href="{{ back[0] }}">← {{ back[1] }} 화면으로</a>{% endif %}

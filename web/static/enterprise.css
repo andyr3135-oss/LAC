@@ -421,7 +421,8 @@ dialog::backdrop { background: rgb(4 4 8 / .60); }
   overflow: auto; border: 1px solid var(--border); background: var(--background);
   border-radius: 6px; padding: 8px; color: var(--text);
 }
-.execution-details { min-width: 0; display: grid; gap: 4px; }
+.execution-details { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.execution-details pre, .drawer-content pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .cli-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .cli-header p, .cli-empty, .cli-event-meta { color: var(--muted); font-size: 12px; }
 .cli-symbol, .terminal-mark { font: 650 14px var(--mono); color: var(--accent-text); }

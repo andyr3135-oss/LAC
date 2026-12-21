@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from core import audit, management, system
+from core import audit, basic_controls, management, system
 from web.app import create_app
 
 PROFILE = "a1b2c3d4-e5f6-4b1b-8a8a-0123456789ab"
@@ -157,8 +157,11 @@ class ManagementWebTests(unittest.TestCase):
             client = app.test_client()
             html = client.get("/manage").get_data(as_text=True)
             csrf = re.search(r'name="csrf" value="([^"]+)"', html)[1]
-            with patch.object(management.privilege, "available", return_value=True), \
-                 patch.object(management, "run", return_value="") as runner:
+            with patch.object(basic_controls, "current_helper", return_value=True), \
+                 patch.object(basic_controls, "schedules", return_value=[]), \
+                 patch.object(basic_controls, "run", return_value="executed") as runner, \
+                 patch.object(management, "run_result", return_value=system.CommandResult(
+                     (), "lac_student:x:2001:2001::/home/lac_student:/bin/bash", 0)):
                 preview = client.post("/manage", data={"operation": "user-add", "user": "lac_student", "csrf": csrf})
                 self.assertEqual(preview.status_code, 200)
                 runner.assert_not_called()
@@ -175,10 +178,13 @@ class ManagementWebTests(unittest.TestCase):
                 self.assertIn("실제 변경 완료", result.get_data(as_text=True))
                 self.assertEqual(client.post("/manage/apply", data=apply).status_code, 409)
                 runner.assert_called_once_with(
-                    "/usr/bin/pkexec", "--disable-internal-agent", "/usr/sbin/useradd",
-                    "--create-home", "--user-group", "--shell", "/bin/bash", "lac_student", timeout=75,
+                    "/usr/bin/pkexec", "--disable-internal-agent", basic_controls.HELPER,
+                    "user-add", "lac_student", timeout=180,
                 )
             history = audit.history(db)
             self.assertEqual(len(history), 2)
             self.assertEqual(history[1][3], audit.OUTCOME)
             self.assertIn("실제 변경 완료", history[0][3])
+            detail = audit.details(db, [history[0][0]])[history[0][0]]
+            self.assertTrue(detail["verification"]["verified"])
+            self.assertNotIn("/home/", detail["verification"]["output"])

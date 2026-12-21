@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Runs inside the dedicated, desktop-free guest. Authentication stays on its TTY.
+set -euo pipefail
+umask 077
+[[ $(hostname) == lac-sandbox && $(id -un) == lacops && $EUID != 0 && -t 0 ]]
+cd /opt/lac
+export PYTHONPATH=/opt/lac/deps LAC_PYTHON=/usr/bin/python3
+export LAC_ENABLE_ADMIN=1 LAC_ENABLE_FIREWALL=1 LAC_DATA_DIR="$HOME/.local/state/lac-lab"
+exec 9>"$HOME/.lac-lab.lock"
+flock -n 9 || { echo '이미 실행 중인 LAC 세션이 있습니다.' >&2; exit 1; }
+if [[ ! -f "$LAC_DATA_DIR/auth.sqlite3" ]]; then
+    "$LAC_PYTHON" -m web.setup
+fi
+# Let the TTY interrupt the agent. The EXIT trap gracefully stops Gunicorn.
+setsid ./run.sh </dev/null &
+master=$!
+cleanup() {
+    kill -TERM "$master" 2>/dev/null || true
+    wait "$master" || true
+}
+trap cleanup EXIT
+trap 'exit 0' HUP INT TERM
+for attempt in {1..100}; do
+    kill -0 "$master"
+    worker=$(pgrep -P "$master" -x python3 | head -1 || true)
+    if [[ -n "$worker" ]] && curl -fsS --max-time 3 -o /dev/null http://127.0.0.1:8000/login 2>/dev/null; then
+        [[ $(ps -p "$worker" -o ppid= | tr -d ' ') == "$master" ]] || exit 1
+        echo 'http://127.0.0.1:25439 에서 로그인하세요. 변경 승인 시 이 터미널에 VM 관리자 암호를 입력하세요.'
+        echo 'Ctrl+C로 웹 세션을 닫습니다. VM 종료는 호스트에서 ./scripts/lac-lab stop 을 실행하세요.'
+        pkttyagent --process "$worker"
+        exit
+    fi
+    sleep 1
+done
+echo 'LAC 워커를 확인하지 못했습니다.' >&2
+exit 1

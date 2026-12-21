@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Host launcher for the local, provisioned LAC test VM. Never run as root.
+set -euo pipefail
+umask 077
+lab="$HOME/.local/share/lac-lab"
+if [[ $EUID == 0 || ! -f "$lab/system.qcow2" || ! -s "$lab/known_hosts" || ! -f "$lab/vmkey" ]]; then
+    echo '일반 계정으로 실행하세요. 이 PC에는 준비된 LAC 시험 VM과 전용 SSH 키가 필요합니다.' >&2
+    exit 1
+fi
+cd "$lab"
+remote=(ssh -F /dev/null -i "$lab/vmkey" -p 25438 -o IdentitiesOnly=yes -o ForwardAgent=no
+    -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes
+    -o GlobalKnownHostsFile=/dev/null -o "UserKnownHostsFile=$lab/known_hosts")
+admin=ubuntu@127.0.0.1
+running() {
+    local pid
+    [[ -s vm.pid ]] || return 1
+    pid=$(<vm.pid)
+    [[ $pid =~ ^[0-9]+$ && /proc/$pid/exe -ef root/usr/bin/qemu-system-x86_64 ]]
+}
+boot() {
+    if ! running; then
+        echo 'Ubuntu 시험 VM을 부팅합니다. 소프트웨어 가상화로 수 분 걸릴 수 있습니다.'
+        LD_LIBRARY_PATH="$lab/root/usr/lib/x86_64-linux-gnu" \
+        QEMU_MODULE_DIR="$lab/root/usr/lib/x86_64-linux-gnu/qemu" \
+        root/usr/bin/qemu-system-x86_64 -name lac-sandbox -accel tcg,thread=multi -machine pc \
+            -cpu max -smp 2 -m 2048 -L "$lab/root/usr/share/qemu" \
+            -bios "$lab/root/usr/share/seabios/bios-256k.bin" -nodefaults -display none \
+            -monitor none -serial none -drive if=virtio,format=qcow2,file=system.qcow2 \
+            -drive if=virtio,format=raw,readonly=on,file=seed.iso \
+            -netdev user,id=isolated,restrict=on,hostfwd=tcp:127.0.0.1:25438-:22 \
+            -device virtio-net-pci,netdev=isolated,romfile= -device virtio-rng-pci \
+            -daemonize -pidfile "$lab/vm.pid"
+    fi
+    for attempt in {1..65}; do
+        if "${remote[@]}" "$admin" 'test "$(hostname)" = lac-sandbox' 2>/dev/null; then
+            echo '시험 VM 연결을 확인했습니다.'
+            return
+        fi
+        running || break
+        sleep 3
+    done
+    echo '시험 VM에 연결할 수 없습니다. 포트, 부팅 및 호스트 키 상태를 확인하세요.' >&2
+    exit 1
+}
+case "${1:-start}" in
+    status)
+        if running; then echo '시험 VM 실행 중'; else echo '시험 VM 정지'; fi ;;
+    stop)
+        if ! running; then echo '시험 VM 정지'; exit 0; fi
+        "${remote[@]}" "$admin" 'test "$(hostname)" = lac-sandbox && sudo -n systemctl poweroff'
+        for attempt in {1..60}; do
+            if ! running; then echo '시험 VM 정지'; exit 0; fi
+            sleep 2
+        done
+        echo '종료 요청 후 VM 정지를 확인하지 못했습니다.' >&2
+        exit 1 ;;
+    boot) boot ;;
+    start)
+        if ! [[ -t 0 ]]; then echo '암호 입력이 가능한 로컬 터미널에서 실행하세요.' >&2; exit 1; fi
+        boot
+        "${remote[@]}" -t "$admin" 'set -e
+            test "$(hostname)" = lac-sandbox
+            if test "$(sudo -n passwd -S ubuntu | cut -d " " -f2)" != P; then
+                echo "Choose the Ubuntu administrator password for this test VM only."
+                sudo -n passwd ubuntu
+            fi'
+        echo 'VM의 관리자 암호는 작업 승인용입니다. LAC 로그인 암호는 별도로 설정하세요.'
+        exec "${remote[@]}" -t -o ExitOnForwardFailure=yes -L 127.0.0.1:25439:127.0.0.1:8000 \
+            lacops@127.0.0.1 '/opt/lac/scripts/lac-lab-session' ;;
+    *) echo '사용법  ./scripts/lac-lab [start|boot|status|stop]' >&2; exit 2 ;;
+esac

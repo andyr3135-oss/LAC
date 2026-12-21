@@ -10,14 +10,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
-from core import files, privilege, process_control, basic_controls
+from core import files, process_control, basic_controls
 from core.activity import observe
+from core.lac_admin import ADMIN_FIELDS, MANAGED_PACKAGES, MEMBERSHIP, PROTECTED_GROUPS, admin_command, admin_ids
 from core.files import owned_file
 from core.system import ACCOUNT_COLUMNS, ReadError, accounts, groups, run, run_result, table
 
 NMCLI = "/usr/bin/nmcli"
 SYSTEMCTL = "/usr/bin/systemctl"
-MANAGED_PACKAGES = ("btop", "htop", "iotop", "jq", "ncdu", "rsync", "sysstat", "tmux", "tree", "unzip", "zip")
 
 FIELDS = {
     **basic_controls.FIELDS,
@@ -38,28 +38,28 @@ FIELDS = {
 ACTIONS = {
     **basic_controls.ACTIONS,
     "process-term": ("프로세스 종료 요청", ("pid",)),
-    "user-add": ("사용자 추가", ("user",)),
-    "user-delete": ("사용자 제거", ("user",)),
-    "group-add": ("그룹 추가", ("group",)),
-    "group-rename": ("그룹 이름 변경", ("group", "new_group")),
-    "group-delete": ("그룹 제거", ("group",)),
-    "member-add": ("보조 그룹에 사용자 추가", ("user", "group")),
-    "member-remove": ("보조 그룹에서 사용자 제거", ("user", "group")),
-    "primary-group": ("사용자의 기본 그룹 변경", ("user", "group")),
+    "user-add": ("사용자 추가", ADMIN_FIELDS["user-add"]),
+    "user-delete": ("사용자 제거", ADMIN_FIELDS["user-delete"]),
+    "group-add": ("그룹 추가", ADMIN_FIELDS["group-add"]),
+    "group-rename": ("그룹 이름 변경", ADMIN_FIELDS["group-rename"]),
+    "group-delete": ("그룹 제거", ADMIN_FIELDS["group-delete"]),
+    "member-add": ("보조 그룹에 사용자 추가", ADMIN_FIELDS["member-add"]),
+    "member-remove": ("보조 그룹에서 사용자 제거", ADMIN_FIELDS["member-remove"]),
+    "primary-group": ("사용자의 기본 그룹 변경", ADMIN_FIELDS["primary-group"]),
     "permissions": ("파일·디렉터리 권한 변경", ("path", "mode")),
     "file-rename": ("파일·폴더 이름 변경", ("path", "new_name")),
     "file-delete": ("파일·빈 폴더 삭제", ("path",)),
     "network-static": ("연결 프로필에 고정 IPv4 저장", ("profile", "address", "gateway")),
     "network-dhcp": ("연결 프로필을 DHCP로 변경", ("profile",)),
     "network-activate": ("연결 프로필 활성화", ("profile",)),
-    "service-enable": ("부팅 시 자동 시작 설정", ("unit",)),
-    "service-disable": ("부팅 시 자동 시작 해제", ("unit",)),
-    "service-reload": ("서비스 설정 다시 읽기", ("unit",)),
-    "service-start": ("서비스 시작", ("unit",)),
-    "service-stop": ("서비스 중지", ("unit",)),
-    "service-restart": ("서비스 재시작", ("unit",)),
-    "package-install": ("패키지 설치", ("package",)),
-    "package-remove": ("패키지 제거", ("package",)),
+    "service-enable": ("부팅 시 자동 시작 설정", ADMIN_FIELDS["service-enable"]),
+    "service-disable": ("부팅 시 자동 시작 해제", ADMIN_FIELDS["service-disable"]),
+    "service-reload": ("서비스 설정 다시 읽기", ADMIN_FIELDS["service-reload"]),
+    "service-start": ("서비스 시작", ADMIN_FIELDS["service-start"]),
+    "service-stop": ("서비스 중지", ADMIN_FIELDS["service-stop"]),
+    "service-restart": ("서비스 재시작", ADMIN_FIELDS["service-restart"]),
+    "package-install": ("패키지 설치", ADMIN_FIELDS["package-install"]),
+    "package-remove": ("패키지 제거", ADMIN_FIELDS["package-remove"]),
 }
 HIGH_RISK = {"power-now", "reboot-now", "power-off", "power-reboot", "user-lock", "user-unlock",
              "file-owner", "file-edit", "network-activate", "network-static", "network-dhcp", "disk-unmount",
@@ -163,14 +163,14 @@ def identity_options(action, focus=None, selected=None):
         user_records = accounts()
         options["user"] = sorted(
             (name, f"{name} · UID {uid}") for name, uid, _, _, _ in user_records
-            if int(uid) in uid_range and (action not in ("user-delete", "user-lock", "user-unlock") or int(uid) != os.geteuid())
+            if int(uid) in uid_range and (action == "file-owner" or int(uid) != os.geteuid())
         )
     if "group" in fields and action != "group-add":
-        gid_range = regular_range("GID") if action in ("group-delete", "group-rename", "file-owner") else None
+        gid_range = regular_range("GID")
         group_records = groups()
         options["group"] = sorted(
             (name, f"{name} · GID {gid}") for name, gid, _ in group_records
-            if gid_range is None or int(gid) in gid_range
+            if int(gid) in gid_range and name not in PROTECTED_GROUPS
         )
     if focus in options and selected:
         options[focus] = [option for option in options[focus] if option[0] == selected]
@@ -235,32 +235,8 @@ def plan(action, values):
         extra = (request.args[-3], request.args[-1]) if action == "network-static" else ()
         return Plan(request.args, request.verify, request.note + " 3분 내에 유지하지 않으면 원래 상태로 복구합니다.",
                     None, (action, str(UUID(values["profile"])), *extra))
-    if action in MODULE_ACTIONS["services"]:
-        unit = values["unit"]
-        if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@:-]{0,119}\.service", unit):
-            raise ValueError("서비스 이름을 name.service 형식으로 입력하세요.")
-        if action in ("service-enable", "service-disable"):
-            current = run(SYSTEMCTL, "show", "--property=UnitFileState", "--value", unit).strip()
-            if current not in ("enabled", "disabled"):
-                raise ValueError("자동 시작은 enabled 또는 disabled 상태의 서비스만 변경할 수 있습니다.")
-            if (current == "enabled") == (action == "service-enable"):
-                raise ValueError("이미 요청한 자동 시작 상태입니다.")
-            return Plan((SYSTEMCTL, action.removeprefix("service-"), unit),
-                        (SYSTEMCTL, "show", "--property=UnitFileState", "--value", unit),
-                        "부팅 시 자동 시작 설정을 변경합니다. 현재 실행 상태는 유지됩니다.")
-        return Plan((SYSTEMCTL, action.removeprefix("service-"), unit),
-                    (SYSTEMCTL, "show", "--property=ActiveState", "--value", unit))
-    if action in ("package-install", "package-remove"):
-        package = values.get("package")
-        if package not in MANAGED_PACKAGES:
-            raise ValueError("목록에서 패키지를 선택하세요.")
-        verification = ("/usr/bin/apt-cache", "policy", package)
-        if action == "package-install":
-            return Plan(("/usr/bin/apt-get", "--yes", "--no-remove", "--no-install-recommends",
-                         "install", "--", package), verification,
-                        "호스트의 APT 저장소에서 패키지와 필수 의존성을 설치합니다.")
-        return Plan(("/usr/bin/dpkg", "--remove", "--", package), verification,
-                    "선택한 패키지만 제거 요청합니다. 다른 패키지가 사용 중이면 dpkg가 거부할 수 있습니다.")
+    if action in ADMIN_FIELDS:
+        return admin_plan(action, values)
 
     if action in FILE_MUTATIONS:
         path = values["path"]
@@ -288,39 +264,42 @@ def plan(action, values):
         return Plan(("/usr/bin/chmod", mode, "--", absolute), ("stat", "-c", "%a %n", "--", absolute),
                     note, identity)
 
-    user = identity_name(values["user"]) if "user" in values else None
-    name = identity_name(values["group"]) if "group" in values else None
-    if action == "user-add":
-        return Plan(("/usr/sbin/useradd", "--create-home", "--user-group", "--shell", "/bin/bash", user),
-                    ("getent", "passwd", user), "홈을 생성합니다. 비밀번호 로그인은 초기 상태에서 잠겨 있습니다.")
-    person = account(user) if user is not None else None
-    if action == "user-delete":
-        if person.pw_uid == os.geteuid():
-            raise ValueError("현재 콘솔을 실행 중인 계정은 제거할 수 없습니다.")
-        return Plan(("/usr/sbin/userdel", user), ("getent", "passwd", user),
-                    "계정을 제거합니다. 홈 디렉터리와 파일은 보존합니다.")
-    if action == "group-add":
-        return Plan(("/usr/sbin/groupadd", name), ("getent", "group", name))
+    raise ValueError("지원하지 않는 관리 작업입니다.")
 
-    target_group = group(name)
-    if action in ("group-rename", "group-delete"):
-        if target_group.gr_gid not in regular_range("GID"):
-            raise ValueError("시스템 그룹은 이름을 바꾸거나 제거할 수 없습니다.")
-        if action == "group-rename":
-            new_name = identity_name(values["new_group"])
-            return Plan(("/usr/sbin/groupmod", "--new-name", new_name, name), ("getent", "group", new_name))
-        return Plan(("/usr/sbin/groupdel", name), ("getent", "group", name),
-                    "다른 사용자의 기본 그룹인 경우 Linux에서 제거를 거부합니다.")
 
-    if action in ("member-add", "member-remove") and person.pw_gid == target_group.gr_gid:
-        raise ValueError("이 사용자의 기본 그룹입니다. 기본 그룹 변경 메뉴를 사용하세요.")
-    commands = {
-        "member-add": ("/usr/sbin/usermod", "--append", "--groups", name, user),
-        "member-remove": ("/usr/bin/gpasswd", "--delete", user, name),
-        "primary-group": ("/usr/sbin/usermod", "--gid", name, user),
-    }
-    return Plan(commands[action], ("id", user),
-                "그룹 권한이 바뀝니다. 로그인 중인 세션에는 다시 로그인해야 반영될 수 있습니다.")
+def admin_plan(action, values):
+    operands = tuple(values.get(field, "") for field in ADMIN_FIELDS[action])
+    args = admin_command(action, operands)
+    identity = admin_ids(os.geteuid(), action, operands, account, group)
+    helper = (action, *operands, *map(str, identity))
+    name = operands[0]
+    note = ""
+    if action in MODULE_ACTIONS["services"]:
+        prop = "ActiveState"
+        if action in ("service-enable", "service-disable"):
+            prop = "UnitFileState"
+            current = run(SYSTEMCTL, "show", "--property=UnitFileState", "--value", name).strip()
+            if current not in ("enabled", "disabled"):
+                raise ValueError("자동 시작은 enabled 또는 disabled 상태의 서비스만 변경할 수 있습니다.")
+            if (current == "enabled") == (action == "service-enable"):
+                raise ValueError("이미 요청한 자동 시작 상태입니다.")
+            note = "부팅 시 자동 시작 설정을 변경합니다. 현재 실행 상태는 유지됩니다."
+        verify = (SYSTEMCTL, "show", "--property=" + prop, "--value", name)
+    elif action.startswith("package-"):
+        verify = ("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status} ${Version}", "--", name)
+        note = ("호스트의 APT 저장소에서 패키지와 필수 의존성을 설치합니다." if action == "package-install"
+                else "선택한 패키지만 제거 요청합니다. 다른 패키지가 사용 중이면 dpkg가 거부할 수 있습니다.")
+    elif action in MEMBERSHIP:
+        verify = ("id", "-g" if action == "primary-group" else "-G", name)
+        note = "그룹 권한이 바뀝니다. 로그인 중인 세션에는 다시 로그인해야 반영될 수 있습니다."
+    else:
+        verify = ("getent", "passwd" if action.startswith("user-") else "group", operands[-1])
+        note = {
+            "user-add": "홈을 생성합니다. 비밀번호 로그인은 초기 상태에서 잠겨 있습니다.",
+            "user-delete": "계정을 제거합니다. 홈 디렉터리와 파일은 보존합니다.",
+            "group-delete": "다른 사용자의 기본 그룹인 경우 Linux에서 제거를 거부합니다.",
+        }.get(action, "")
+    return Plan(args, verify, note, identity or None, helper)
 
 
 def execute(prepared, values):
@@ -339,23 +318,51 @@ def execute(prepared, values):
             # An O_PATH descriptor pins the verified file, including files with mode 000.
             os.chmod(f"/proc/self/fd/{fd}", int(values["mode"], 8))
     else:
-        if not privilege.available(prepared.args[0]):
-            return "실패 · 관리자 인증 도구 또는 대상 명령을 실행할 수 없습니다."
-        try:
-            run(privilege.PKEXEC, "--disable-internal-agent", *prepared.args, timeout=privilege.AUTH_TIMEOUT)
-        except ReadError as exc:
-            return privilege.failure(exc)
-        if prepared.args[0] in ("/usr/bin/apt-get", "/usr/bin/dpkg"):
-            try:
-                output = run("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status} ${Version}\n",
-                             "--", prepared.args[-1], allowed_codes=(0, 1))
-            except ReadError:
-                return "결과 미확인 · 패키지 변경 명령은 완료됐지만 설치 상태를 조회하지 못했습니다."
-            status, _, version = output.strip().partition(" ")
-            if (status == "installed") != (prepared.args[0] == "/usr/bin/apt-get"):
-                return "결과 미확인 · 패키지 변경 후 설치 상태가 예상과 다릅니다."
-            return f"실제 변경 완료 · {'설치 버전 ' + version if status == 'installed' else '설치되지 않음'}"
+        raise ValueError("전용 권한 도구에 등록되지 않은 작업입니다.")
     return "실제 변경 완료 · 아래 명령으로 결과를 확인하세요."
+
+
+def verify_admin(prepared):
+    """Check the requested postcondition independently of the helper's exit status."""
+    action, name, *_ = prepared.helper
+    if action in MODULE_ACTIONS["services"]:
+        return verify_service(prepared)
+    try:
+        if action.startswith("package-"):
+            result = run_result(*prepared.verify, allowed_codes=(0, 1))
+            status, _, version = result.output.strip().partition(" ")
+            installed = result.returncode == 0 and status == "installed" and bool(version)
+            absent = ((result.returncode == 1 and not status) or
+                      (result.returncode == 0 and status in ("config-files", "not-installed")))
+            verified = installed if action == "package-install" else absent
+            observed = result.output.strip() or ("설치되지 않음" if absent else "설치 상태 미확인")
+        elif action in MEMBERSHIP:
+            result = run_result(*prepared.verify)
+            gids = [int(value) for value in result.output.split()]
+            target_gid = prepared.target_identity[-1]
+            verified = bool(gids) and (target_gid in gids) == (action != "member-remove")
+            observed = "GID · " + result.output.strip()
+        else:
+            result = run_result(*prepared.verify, allowed_codes=(0, 2))
+            target = prepared.verify[-1]
+            if action.endswith("-delete"):
+                verified = result.returncode == 2 and not result.output.strip()
+                observed = f"{target} · 항목 없음" if verified else f"{target} · 제거 미확인"
+            else:
+                fields = result.output.strip().split(":")
+                verified = (result.returncode == 0 and len(fields) >= 4 and fields[0] == target
+                            and fields[2].isdigit() and int(fields[2]) in regular_range("UID" if action == "user-add" else "GID"))
+                if action == "group-rename":
+                    verified = verified and int(fields[2]) == prepared.target_identity[0]
+                    old = run_result("getent", "group", name, allowed_codes=(0, 2))
+                    verified = verified and old.returncode == 2 and not old.output.strip()
+                # Never put an entire passwd or group entry into an audit record.
+                observed = f"{target} · {'UID' if action == 'user-add' else 'GID'} {fields[2]}" if verified else "계정·그룹 확인 불가"
+    except (ReadError, ValueError, OSError) as exc:
+        outcome = "결과 미확인 · 변경 후 시스템 상태를 조회할 수 없습니다."
+        return outcome, {"verified": False, "returncode": getattr(exc, "returncode", None), "output": outcome}
+    outcome = "실제 변경 완료 · " + observed if verified else "결과 미확인 · 요청한 상태와 조회 결과가 다릅니다."
+    return outcome, {"output": observed[:1024], "returncode": result.returncode, "verified": verified}
 
 
 def verify_service(prepared):

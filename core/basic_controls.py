@@ -9,7 +9,7 @@ import stat
 from datetime import datetime
 
 from core import files, privilege
-from core.lac_admin import HELPER, JOBS, STATE, APT, SHUTDOWN, PASSWD, minutes
+from core.lac_admin import ADMIN_FIELDS, HELPER, JOBS, STATE, APT, SHUTDOWN, PASSWD, minutes
 from core.system import run, ReadError
 
 UDISKS = "/usr/bin/udisksctl"
@@ -39,12 +39,23 @@ SHORTCUTS = {"storage": ("disk-mount", "disk-unmount"),
              "network": ("network-dhcp", "network-activate"),
              "manage": ("power-now", "reboot-now", "power-off", "power-reboot", "power-cancel", "job-add", "job-cancel")}
 GUARDED = ("network-static", "network-dhcp", "network-activate")
-ADMIN = (set(ACTIONS) | set(GUARDED)) - {"disk-mount", "disk-unmount", "file-edit"}
+ADMIN = (set(ACTIONS) | set(GUARDED) | set(ADMIN_FIELDS)) - {"disk-mount", "disk-unmount", "file-edit"}
 
 
 def installed():
-    return privilege.available(HELPER) and all(
-        p.stat().st_uid == 0 and not p.stat().st_mode & 0o022 for p in Path(HELPER).parents)
+    try:
+        return privilege.available(HELPER) and all(
+            not p.is_symlink() and p.stat().st_uid == 0 and not p.stat().st_mode & 0o022
+            for p in (Path(HELPER), *Path(HELPER).parents))
+    except OSError:
+        return False
+
+
+def current_helper():
+    try:
+        return installed() and Path(HELPER).read_bytes() == Path(__file__).with_name("lac_admin.py").read_bytes()
+    except OSError:
+        return False
 
 
 def pending():
@@ -231,14 +242,17 @@ def execute(prepared, values):
                 if "ro" in options.strip().split(","):
                     return "실제 변경 완료 · 읽기 전용 연결 확인"
     else:
-        if not installed():
+        action = prepared.helper[0]
+        if not (current_helper() if action in ADMIN_FIELDS else installed()):
             return "실패 · 전용 권한 도구 설치 상태를 확인하세요."
         try:
             output = run(privilege.PKEXEC, "--disable-internal-agent", HELPER, *prepared.helper,
-                         timeout=980 if prepared.helper[0] == "package-upgrade" else 120)
+                         timeout=980 if action.startswith("package-") else 180 if action in ADMIN_FIELDS else 120)
         except ReadError as exc:
             return privilege.failure(exc)
-        if output.strip() == "verified":
+        if action in ADMIN_FIELDS and output.strip() == "executed":
+            return "명령 실행 완료 · 변경 결과 확인 대기"
+        if action not in ADMIN_FIELDS and output.strip() == "verified":
             if prepared.helper[0] in ("power-now", "reboot-now"):
                 return "결과 미확인 · 전원 작업 요청을 전달했습니다. 호스트에서 확인하세요."
             if prepared.helper[0] in GUARDED:

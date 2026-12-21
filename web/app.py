@@ -786,6 +786,7 @@ def create_app(config=None):
             drawer_title=management.ACTIONS[action][0],
             action=action, actions=management.ACTIONS, service_actions=management.MODULE_ACTIONS["services"], field_labels=management.FIELDS, fields=fields,
             managed_packages=management.MANAGED_PACKAGES,
+            helper_ready=controls.current_helper() if action in management.ADMIN_FIELDS else controls.installed(),
             devices=devices, jobs=controls.LABELS, needs_helper=action in controls.ADMIN,
             schedules=controls.schedules() if not request.headers.get("X-LAC-Drawer") else None,
             values=values, focus=focus, back=back,
@@ -872,8 +873,8 @@ def create_app(config=None):
         if (action in management.FILE_MUTATIONS or action == "process-term" or action in controls.ACTIONS or action in controls.GUARDED) and not outcome.startswith("실패"):
             verification = {"output": outcome, "returncode": None,
                             "verified": outcome.startswith("실제 변경 완료")}
-        if action in management.MODULE_ACTIONS["services"] and outcome.startswith("실제 변경 완료"):
-            outcome, verification = management.verify_service(prepared)
+        if action in management.ADMIN_FIELDS and outcome.startswith("명령 실행 완료"):
+            outcome, verification = management.verify_admin(prepared)
         if action == "permissions" and outcome.startswith("실제 변경 완료"):
             try:
                 result = run_result(*prepared.verify)

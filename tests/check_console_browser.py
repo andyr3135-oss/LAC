@@ -408,6 +408,7 @@ def main():
                   patch("core.process_control.target", return_value=(123, 1, 2, 3, "lac-sample")),
                   patch.dict(MODULES, modules), patch.object(soc, "scan", return_value=(0, 0)),
                   patch("web.app.service_boot_states", return_value={"worker-health.service": "disabled"}),
+                  patch("core.basic_controls.current_helper", return_value=True),
                   patch("core.handover.system.services", modules["services"][2])):
                 capture(browser, app, output, expect)
                 exercise(browser, app, output, expect)

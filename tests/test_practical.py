@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core import audit, management, practical
-from core.system import ReadError
+from core import audit, basic_controls, management, practical
+from core.system import CommandResult, ReadError
 from web.app import create_app
 
 
@@ -93,8 +93,10 @@ class PracticeCommandTests(unittest.TestCase):
             management.plan("package-install", {"package": "openssh-server"})
         plan = management.plan("package-remove", {"package": "tree"})
         self.assertEqual(plan.args, ("/usr/bin/dpkg", "--remove", "--", "tree"))
-        with patch.object(management.privilege, "available", return_value=True), patch.object(
-            management, "run", side_effect=("", "config-files 2.1.0\n")
-        ) as runner:
-            self.assertIn("실제 변경 완료", management.execute(plan, {"package": "tree"}))
+        with patch.object(basic_controls, "current_helper", return_value=True), \
+             patch.object(basic_controls, "run", return_value="executed"), \
+             patch.object(management, "run_result", return_value=CommandResult(
+                 plan.verify, "config-files 2.1.0\n", 0)) as runner:
+            self.assertIn("확인 대기", management.execute(plan, {"package": "tree"}))
+            self.assertIn("실제 변경 완료", management.verify_admin(plan)[0])
             self.assertEqual(runner.call_args.args[0], "/usr/bin/dpkg-query")
