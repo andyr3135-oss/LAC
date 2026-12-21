@@ -218,6 +218,9 @@ def network_plan(action, values):
         gateway = str(ipaddress.IPv4Address(values["gateway"])) if values["gateway"] else ""
     except ValueError as exc:
         raise ValueError("IPv4 주소, 프리픽스, 게이트웨이를 확인하세요.") from exc
+    interface = ipaddress.IPv4Interface(address)
+    if gateway and (ipaddress.IPv4Address(gateway) not in interface.network or gateway == str(interface.ip)):
+        raise ValueError("게이트웨이는 같은 서브넷의 다른 주소여야 합니다.")
     return Plan(base + ("ipv4.method", "manual", "ipv4.addresses", address, "ipv4.gateway", gateway), verify, note)
 
 

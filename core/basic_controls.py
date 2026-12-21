@@ -237,9 +237,12 @@ def execute(prepared, values):
             mounted = list(filter(None, disk["mountpoints"] or []))
             if prepared.args[1] == "unmount" and not mounted:
                 return "실제 변경 완료 · 마운트 해제 확인"
-            if prepared.args[1] == "mount" and mounted:
-                options = run("/usr/bin/findmnt", "-n", "-o", "OPTIONS", "--mountpoint", mounted[0])
-                if "ro" in options.strip().split(","):
+            if (prepared.args[1] == "mount" and len(mounted) == 1
+                    and mounted[0].startswith(("/media/", "/run/media/"))):
+                result = run("/usr/bin/findmnt", "-n", "-o", "MAJ:MIN,OPTIONS", "--mountpoint", mounted[0])
+                fields = result.split()
+                if (len(fields) == 2 and fields[0] == disk["maj:min"]
+                        and {"ro", "nosuid", "nodev", "noexec"} <= set(fields[1].split(","))):
                     return "실제 변경 완료 · 읽기 전용 연결 확인"
     else:
         action = prepared.helper[0]

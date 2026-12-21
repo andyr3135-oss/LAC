@@ -84,6 +84,9 @@ class ManagementPlanTests(unittest.TestCase):
             self.assertEqual(fixed.args[-2:], ("ipv4.gateway", "192.0.2.1"))
             self.assertIn("auto", management.plan("network-dhcp", options).args)
             self.assertIn("up", management.plan("network-activate", options).args)
+            for gateway in ("192.0.2.20", "198.51.100.1"):
+                with self.assertRaises(ValueError):
+                    management.plan("network-static", {**options, "gateway": gateway})
             with self.assertRaises(ValueError):
                 management.plan("network-static", {**options, "address": "192.0.2.20"})
 

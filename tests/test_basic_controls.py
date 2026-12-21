@@ -89,7 +89,10 @@ class BasicTests(unittest.TestCase):
             plan = management.plan("disk-mount", dict(device="test"))
             self.assertIn("ro,nosuid,nodev,noexec", plan.args)
             disk["mountpoints"] = ["/media/test"]
-            with patch.object(controls, "run", side_effect=["", "ro,nodev"]):
+            for result in ("1:2 ro,nodev", "1:3 ro,nodev,nosuid,noexec", "1:2 rw,nodev,nosuid,noexec"):
+                with patch.object(controls, "run", side_effect=["", result]):
+                    self.assertIn("미확인", management.execute(plan, {"device": "test"}))
+            with patch.object(controls, "run", side_effect=["", "1:2 ro,nodev,nosuid,noexec"]):
                 self.assertIn("완료", management.execute(plan, {"device": "test"}))
 
     def test_upgrade_simulation(self):
