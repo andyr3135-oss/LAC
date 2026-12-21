@@ -595,6 +595,7 @@ dialog::backdrop { background: rgb(4 4 8 / .60); }
 .shift-panel { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 16px; margin-bottom: 16px; }
 .shift-title { padding-right: 8px; }
 .shift-title time { color: var(--muted); font-size: 12px; }
+.shift-title time[data-state="error"] { color: var(--danger-text); }
 .shift-check { display: flex; align-items: center; gap: 8px; flex: 1 0 auto; padding: 8px; border-left: 1px solid var(--border); }
 .shift-check:hover { background: var(--hover); }
 .shift-check span { color: var(--muted); font-size: 13px; }

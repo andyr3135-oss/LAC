@@ -36,6 +36,7 @@
   let running = true;
   let busy = false;
   let previous = null;
+  let interrupted = false;
   let timer;
   let pointer = null;
   let keyboardIndex = null;
@@ -80,11 +81,11 @@
 
   function reading(sample) {
     const point = {
-      time: sample.time, clock: sample.clock, cpu: null, memory: sample.memory?.percent ?? null,
+      time: sample.time, clock: sample.clock, gap: interrupted, cpu: null, memory: sample.memory?.percent ?? null,
       disk: sample.disk?.percent ?? null, received: null, sent: null,
     };
     const elapsed = previous ? sample.time - previous.time : 0;
-    if (elapsed > 0 && elapsed <= interval * 2.5) {
+    if (!interrupted && elapsed > 0 && elapsed <= interval * 2.5) {
       if (sample.cpu && previous.cpu) {
         const total = sample.cpu.total - previous.cpu.total;
         const idle = sample.cpu.idle - previous.cpu.idle;
@@ -205,7 +206,7 @@
     for (let i = 1; i < points.length; i += 1) {
       const before = points[i - 1];
       const after = points[i];
-      if (!Number.isFinite(before[primary]) || !Number.isFinite(after[primary])
+      if (after.gap || !Number.isFinite(before[primary]) || !Number.isFinite(after[primary])
           || after.time - before.time > interval * 2.5) continue;
       context.beginPath();
       context.moveTo(x(before.time), bottom);
@@ -228,7 +229,7 @@
           continue;
         }
         havePoints = true;
-        if (prior !== null && point.time - prior <= interval * 2.5) {
+        if (!point.gap && prior !== null && point.time - prior <= interval * 2.5) {
           context.lineTo(x(point.time), y(point[key]));
         } else {
           context.moveTo(x(point.time), y(point[key]));
@@ -289,6 +290,7 @@
         mode: "same-origin", cache: "no-store", signal: abort.signal,
       });
       if (!response.ok) {
+        interrupted = true;
         setStatus(response.status === 403 ? "denied" : "error",
           (response.status === 401 ? "로그인 세션 만료" : response.status === 403 ? "조회 권한 부족" : "측정 요청 실패") +
           (previous ? ` · 마지막 갱신 ${previous.clock}` : ""));
@@ -297,9 +299,14 @@
       }
       const sample = await response.json();
       if (!Number.isFinite(sample.time)) throw new Error("측정 시각 오류");
-      if (previous && sample.time <= previous.time) samples.length = 0;
+      if (previous && sample.time <= previous.time) {
+        samples.length = 0;
+        keyboardIndex = null;
+        interrupted = true;
+      }
       const point = reading(sample);
-      if (!previous) delay = 1;
+      if (!previous || interrupted) delay = 1;
+      interrupted = false;
       previous = sample;
       samples.push(point);
       while (samples.length > 61 || samples[0].time < sample.time - history) {
@@ -314,6 +321,7 @@
       else setStatus("ok", `실시간 · ${sample.clock} 갱신`);
       draw();
     } catch (error) {
+      interrupted = true;
       const disconnected = !navigator.onLine || error instanceof TypeError;
       const label = disconnected ? "연결 끊김" : error.name === "AbortError" ? "측정 시간 초과" : "측정 응답 오류";
       setStatus(disconnected ? "unavailable" : "error", label + (previous ? ` · 마지막 갱신 ${previous.clock}` : ""));
@@ -349,21 +357,36 @@
     const panel = monitor.querySelector("[data-shift-panel]");
     const clock = panel.querySelector("time");
     if (panel.hasAttribute("aria-busy")) return;
+    const abort = new AbortController();
+    const deadline = window.setTimeout(() => abort.abort(), 8000);
     panel.setAttribute("aria-busy", "true");
     try {
-      const response = await fetch(panel.querySelector("[download]").href, {cache: "no-store"});
+      const response = await fetch(panel.querySelector("[download]").href, {
+        mode: "same-origin", cache: "no-store", signal: abort.signal,
+      });
       if (!response.ok) throw new Error("점검 조회 실패");
       const report = await response.json();
-      for (const field of panel.querySelectorAll("[data-shift]")) {
+      const fields = [...panel.querySelectorAll("[data-shift]")];
+      // Keep the previous snapshot intact if any count or its timestamp is missing.
+      if (typeof report.observed_at !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:/.test(report.observed_at)
+          || !Number.isFinite(Date.parse(report.observed_at)) || !fields.every(field => {
+            const count = report[field.dataset.shift];
+            return count === null || (Number.isSafeInteger(count) && count >= 0);
+          })) throw new Error("점검 응답 오류");
+      for (const field of fields) {
         const count = report[field.dataset.shift];
         field.textContent = count ?? "조회 불가";
         field.dataset.alert = count > 0 ? "yes" : "no";
       }
       clock.dateTime = report.observed_at;
       clock.textContent = report.observed_at.slice(11, 16) + " 기준";
-    } catch {
-      clock.textContent = "갱신 실패 · 이전 값";
+      delete clock.dataset.state;
+    } catch (error) {
+      const reason = error.name === "AbortError" ? "시간 초과" : "갱신 실패";
+      clock.dataset.state = "error";
+      clock.textContent = reason + " · " + clock.dateTime.slice(11, 16) + " 기준";
     } finally {
+      window.clearTimeout(deadline);
       panel.removeAttribute("aria-busy");
     }
   }

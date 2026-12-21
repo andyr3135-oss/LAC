@@ -85,6 +85,9 @@ def capture(browser, app, output, expect):
                 cards = [card.bounding_box() for card in page.locator(".monitor-metric").all()]
                 assert len(cards) == 4 and len({card["y"] for card in cards}) == 1
                 assert contrast(page, ".monitor-metric h3", ".monitor-metric") >= 4.5
+                assert contrast(page, ".shift-title time", ".shift-panel") >= 4.5
+                expect(page.locator("body")).to_have_css("font-size", "15px")
+                expect(page.locator(".shift-title time")).to_have_css("font-size", "13px")
                 assert contrast(page, ".workspace-path [aria-current]", ".workspace-bar") >= 4.5
                 page.screenshot(path=output / f"dashboard-{theme}-{width}x{height}.png")
                 page.locator('[data-resource="cpu"] a').click()
@@ -193,6 +196,13 @@ def exercise(browser, app, output, expect):
         expect(page.locator("[data-monitor-status]")).to_contain_text("연결 끊김")
         expect(page.locator("[data-monitor-status]")).to_contain_text("마지막 갱신")
         page.unroute("**/dashboard/metrics")
+        page.locator("[data-monitor-refresh]").click()
+        expect(page.locator("[data-monitor-status]")).to_have_attribute("data-state", "neutral")
+        expect(page.locator("[data-metric='cpu']")).to_have_text("—")
+        expect(page.locator("[data-metric='network']")).to_have_text("—")
+        page.locator("[data-monitor-toggle]").click()
+        expect(page.locator("[data-metric='cpu']")).to_have_text(re.compile(r"\d+\.\d%"))
+        expect(page.locator("[data-metric='network']")).to_contain_text("/초")
         page.locator("[data-theme-choice='light']").click()
         expect(page.locator("html")).to_have_attribute("data-theme", "light")
 
@@ -240,6 +250,44 @@ def exercise(browser, app, output, expect):
         with page.expect_response(lambda response: response.url.endswith("/manage/apply")) as attempt:
             confirmation.get_by_role("button", name="적용 요청").click()
         assert attempt.value.status == 403
+
+
+def exercise_handover(browser, app, output, expect):
+    with session(browser, app, "light", 1200, 700) as context:
+        page = context.new_page()
+        page.goto(ORIGIN)
+        panel = page.locator("[data-shift-panel]")
+        clock = panel.locator("time")
+        counts = panel.locator("[data-shift]")
+        refresh = page.locator("[data-monitor-refresh]")
+        endpoint = "**/dashboard/handover.json"
+        previous = clock.inner_text()
+        values = counts.all_text_contents()
+        report = dict(observed_at="2026-12-21T09:25:00+09:00", failed_services=3,
+                      open_incidents=None, urgent_incidents=None, unconfirmed_24h=0)
+        page.route(endpoint, lambda route: route.fulfill(json={**report, "unconfirmed_24h": -1}))
+        refresh.click()
+        expect(clock).to_have_text("갱신 실패 · " + previous)
+        expect(counts).to_have_text(values)
+        check_layout(page)
+        page.screenshot(path=output / "handover-error-light-1200x700.png")
+        page.unroute(endpoint)
+        # Hold only the handover request. The independent telemetry poll must still work.
+        held = []
+        page.route(endpoint, lambda route: held.append(route))
+        refresh.click()
+        expect(clock).to_have_text("시간 초과 · " + previous, timeout=11000)
+        held.pop().abort()
+        expect(counts).to_have_text(values)
+        expect(page.locator("[data-monitor-status]")).to_have_attribute("data-state", re.compile("ok|warning"))
+        page.unroute(endpoint)
+        page.route(endpoint, lambda route: route.fulfill(json=report))
+        refresh.click()
+        expect(clock).to_have_text("09:25 기준")
+        expect(clock).not_to_have_attribute("data-state", "error")
+        expect(counts).to_have_text(["3", "조회 불가", "조회 불가", "0"])
+        expect(counts.first).to_have_attribute("data-alert", "yes")
+        check_layout(page)
 
 
 def exercise_enterprise(browser, app, output, expect):
@@ -363,6 +411,7 @@ def main():
                   patch("core.handover.system.services", modules["services"][2])):
                 capture(browser, app, output, expect)
                 exercise(browser, app, output, expect)
+                exercise_handover(browser, app, output, expect)
                 exercise_enterprise(browser, app, output, expect)
         finally:
             browser.close()

@@ -33,7 +33,7 @@
   <h2 class="visually-hidden" id="overview-title">서버 자원</h2>
   {% if overview and not host_ready %}{{ ui.state_notice(overview.message, overview.state) }}{% endif %}
   <section class="shift-panel surface" data-shift-panel aria-labelledby="shift-title">
-    <div class="shift-title"><h2 id="shift-title">교대 점검</h2><time datetime="{{ shift.observed_at }}">{{ shift.observed_at[11:16] }} 기준</time></div>
+    <div class="shift-title"><h2 id="shift-title">교대 점검</h2><time aria-live="polite" datetime="{{ shift.observed_at }}">{{ shift.observed_at[11:16] }} 기준</time></div>
     {% for key, label, link in [
       ('failed_services', '실패 서비스', url_for('page', module='services', state='failed')),
       ('open_incidents', '미종결 사건', url_for('security_operations', scope='open')),
