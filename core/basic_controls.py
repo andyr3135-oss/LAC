@@ -9,16 +9,19 @@ import stat
 from datetime import datetime
 
 from core import files, privilege
-from core.lac_admin import ADMIN_FIELDS, HELPER, JOBS, STATE, APT, SHUTDOWN, PASSWD, minutes
+from core.lac_admin import (ADMIN_FIELDS, HELPER, JOBS, STATE, APT, SHUTDOWN, PASSWD, CHPASSWD, CHAGE, WEEKDAYS,
+                            calendar, minutes, once, repeat_units)
 from core.system import run, ReadError
 
 UDISKS = "/usr/bin/udisksctl"
 FIELDS = {"delay": ("지금부터 몇 분 후 (1~1440)", "10"), "device": ("파티션", "sdb1"),
           "upgrade": ("설치된 패키지 이름", "패키지 이름"), "job": ("예약 작업", ""),
-          "revision": ("편집 기준", ""), "content": ("텍스트 내용", "")}
+          "revision": ("편집 기준", ""), "content": ("텍스트 내용", ""),
+          "when": ("실행 시각 (다음 24시간 안)", ""), "day": ("반복 요일", ""), "at": ("실행 시각", "03:00")}
 ACTIONS = {
     "user-lock": ("비밀번호 로그인 잠금", ("user",)),
     "user-unlock": ("비밀번호 로그인 잠금 해제", ("user",)),
+    "user-password": ("비밀번호 재설정 · 다음 로그인 때 변경", ("user",)),
     "file-owner": ("파일 소유자·그룹 변경", ("path", "user", "group")),
     "file-edit": ("텍스트 파일 편집", ("path", "revision", "content")),
     "power-now": ("지금 종료", ()),
@@ -29,16 +32,26 @@ ACTIONS = {
     "disk-mount": ("읽기 전용 마운트", ("device",)),
     "disk-unmount": ("마운트 해제", ("device",)),
     "package-upgrade": ("패키지 업데이트", ("upgrade",)),
-    "job-add": ("APT 작업 예약", ("job", "delay")),
-    "job-cancel": ("APT 예약 취소", ("job",)),
+    "job-add": ("정해진 작업 · 몇 분 후 1회", ("job", "delay")),
+    "job-at": ("정해진 작업 · 지정 시각 1회", ("job", "when")),
+    "job-cancel": ("1회 예약 취소", ("job",)),
+    "job-repeat": ("정해진 작업 · 매일/매주 반복", ("job", "day", "at")),
+    "job-repeat-cancel": ("반복 예약 해제", ("job",)),
     "keep": ("변경 유지", ()), "restore": ("즉시 복구", ()),
 }
-LABELS = {"refresh": "패키지 목록 갱신", "download": "업데이트 파일 다운로드"}
+LABELS = {"refresh": "패키지 목록 갱신", "download": "업데이트 파일 다운로드", "reboot": "시스템 재부팅"}
+NOTES = {"refresh": "패키지를 설치하지 않습니다.", "download": "파일만 내려받고 설치하지 않습니다.",
+         "reboot": "실행 시각에 호스트가 재부팅되어 연결과 저장하지 않은 작업이 사라집니다. 꺼져 있던 동안 놓친 재부팅은 실행하지 않습니다."}
+DAYS = {"daily": "매일", **dict(zip(WEEKDAYS, ("매주 월요일", "매주 화요일", "매주 수요일", "매주 목요일",
+                                               "매주 금요일", "매주 토요일", "매주 일요일")))}
 SHORTCUTS = {"storage": ("disk-mount", "disk-unmount"),
-             "packages": ("package-upgrade", "job-add", "job-cancel"),
+             "packages": ("package-upgrade", "job-at", "job-repeat"),
              "network": ("network-dhcp", "network-activate"),
-             "manage": ("power-now", "reboot-now", "power-off", "power-reboot", "power-cancel", "job-add", "job-cancel")}
+             "manage": ("power-now", "reboot-now", "power-off", "power-reboot", "power-cancel",
+                        "job-add", "job-at", "job-repeat", "job-cancel", "job-repeat-cancel")}
 GUARDED = ("network-static", "network-dhcp", "network-activate")
+# Actions added after the first helper release; an older installed copy would reject them.
+CURRENT_ONLY = {"user-password", "job-at", "job-repeat", "job-repeat-cancel"}
 ADMIN = (set(ACTIONS) | set(GUARDED) | set(ADMIN_FIELDS)) - {"disk-mount", "disk-unmount", "file-edit"}
 
 
@@ -59,7 +72,7 @@ def current_helper():
 
 
 def helper_ready(action):
-    return current_helper() if action in ADMIN_FIELDS or action in GUARDED else installed()
+    return current_helper() if action in ADMIN_FIELDS or action in GUARDED or action in CURRENT_ONLY else installed()
 
 
 def pending():
@@ -82,11 +95,26 @@ def schedules():
     except (KeyError, ValueError, OSError):
         status = "조회 불가"
     try:
-        jobs = run("/usr/bin/systemctl", "list-timers", "--no-pager", "--no-legend", "lac-job-*.timer")
-        jobs = jobs.strip() or "예약 없음"
-    except ReadError:
+        jobs = scheduled_jobs()
+        jobs = " · ".join(jobs) or "예약 없음"
+    except (ReadError, ValueError):
         jobs = "조회 불가"
     return status, jobs
+
+
+def scheduled_jobs():
+    """One readable line per LAC timer: what runs, how often, and the next start."""
+    data = json.loads(run("/usr/bin/systemctl", "list-timers", "--all", "--output=json", "--no-pager",
+                          "lac-job-*.timer", "lac-repeat-*.timer") or "[]")
+    lines = []
+    for item in data:
+        match = re.fullmatch(r"lac-(job|repeat)-([a-z]+)\.timer", item.get("unit") or "")
+        if not match or match[2] not in LABELS:
+            continue
+        upcoming = item.get("next")
+        when = datetime.fromtimestamp(upcoming / 1e6).strftime("%m-%d %H:%M") if upcoming else "다음 실행 없음"
+        lines.append(f'{LABELS[match[2]]} · {"반복" if match[1] == "repeat" else "1회"} · {when}')
+    return lines
 
 
 def read_text(path):
@@ -182,6 +210,16 @@ def plan(action, v):
         args = (PASSWD, "-l" if action == "user-lock" else "-u", user.pw_name)
         return Plan(args, (PASSWD, "-S", user.pw_name), "비밀번호 로그인만 변경합니다. 기존 세션과 SSH 키는 유지됩니다.",
                     (user.pw_uid,), (action, user.pw_name, str(user.pw_uid)))
+    if action == "user-password":
+        user = account(identity_name(v["user"]))
+        if user.pw_uid == os.geteuid():
+            raise ValueError("콘솔 실행 계정은 변경할 수 없습니다.")
+        if user.pw_uid not in regular_range("UID"):
+            raise ValueError("일반 사용자 계정만 선택할 수 있습니다.")
+        return Plan((CHPASSWD,), (CHAGE, "-l", user.pw_name),
+                    "새 비밀번호는 다음 단계에서 입력합니다. 표준 입력으로 chpasswd에 전달하고 chage -d 0으로 다음 로그인 때 변경을 요구합니다. "
+                    "잠긴 계정은 잠금이 풀립니다. 기존 세션과 SSH 키 로그인은 유지됩니다. 비밀번호는 감사 기록과 실행 기록에 남기지 않습니다.",
+                    (user.pw_uid,), (action, user.pw_name, str(user.pw_uid)))
     if action == "file-owner":
         user, team = account(identity_name(v["user"])), group(identity_name(v["group"]))
         if team.gr_gid not in regular_range("GID"):
@@ -244,13 +282,33 @@ def plan(action, v):
         job = v["job"]
         if job not in JOBS:
             raise ValueError("예약 작업을 선택하세요.")
+        command = " ".join(JOBS[job])
+        if action.startswith("job-repeat"):
+            name, (service, timer) = repeat_units(job)
+            verify = ("systemctl", "list-timers", name + ".timer")
+            if action == "job-repeat-cancel":
+                if not timer.exists():
+                    raise ValueError("해제할 반복 예약이 없습니다.")
+                return Plan(("systemctl", "disable", "--now", name + ".timer"), verify,
+                            f"반복 예약과 단위 파일 {service.name}, {timer.name}을 삭제합니다.", None, (action, job))
+            if timer.exists() or service.exists():
+                raise ValueError("이 작업의 반복 예약이 이미 있습니다. 먼저 해제하세요.")
+            rule = calendar(v["day"], v["at"])
+            return Plan(("systemctl", "enable", "--now", name + ".timer"), verify,
+                        f"{DAYS[v['day']]} {v['at']} · OnCalendar={rule} · 실행: {command}. "
+                        f"{timer.parent}에 단위 파일 두 개를 만들고 재부팅 후에도 유지됩니다. {NOTES[job]}",
+                        None, (action, job, v["day"], v["at"]))
         unit = "lac-job-" + job
-        verify = ("systemctl", "status", unit + ".timer")
+        verify = ("systemctl", "list-timers", unit + ".timer")
         if action == "job-cancel":
-            return Plan(("systemctl", "stop", unit + ".timer"), verify, "실행 전의 예약만 취소합니다.", None, (action, job))
+            return Plan(("systemctl", "stop", unit + ".timer"), verify, "실행 전의 1회 예약만 취소합니다.", None, (action, job))
+        if action == "job-at":
+            stamp = once(v["when"].replace("T", " "))
+            return Plan(("systemd-run", "--unit=" + unit, "--on-calendar=" + stamp + ":00", *JOBS[job]), verify,
+                        f"{stamp} 1회 · 실행: {command}. 재부팅 시 사라집니다. {NOTES[job]}", None, (action, job, stamp))
         delay = minutes(v["delay"])
         return Plan(("systemd-run", "--unit=" + unit, "--on-active=" + delay + "min", *JOBS[job]),
-                    verify, "1회 예약입니다. 재부팅 시 사라지며 패키지를 설치하지 않습니다.", None, (action, job, delay))
+                    verify, f"{delay}분 후 1회 · 실행: {command}. 재부팅 시 사라집니다. {NOTES[job]}", None, (action, job, delay))
     if action in ("keep", "restore"):
         item = pending()
         if not item:
@@ -298,11 +356,23 @@ def execute(prepared, values):
         action = prepared.helper[0]
         if not helper_ready(action):
             return "실패 · 전용 권한 도구 설치 상태를 확인하세요."
+        secret = None
+        if action == "user-password":
+            # The password travels through a pipe; argv is visible to every local process.
+            secret, writer = os.pipe()
+            os.write(writer, (values["password"] + "\n").encode())
+            os.close(writer)
         try:
             output = run(privilege.PKEXEC, "--disable-internal-agent", HELPER, *prepared.helper,
-                         timeout=980 if action.startswith("package-") else 180 if action in ADMIN_FIELDS else 120)
+                         timeout=980 if action.startswith("package-") else 180 if action in ADMIN_FIELDS else 120,
+                         **({} if secret is None else {"stdin": secret}))
         except ReadError as exc:
+            if action == "user-password" and exc.returncode == 3:
+                return "실패 · 시스템 비밀번호 정책이 새 비밀번호를 거부했습니다. 더 길거나 덜 단순한 비밀번호를 사용하세요."
             return privilege.failure(exc)
+        finally:
+            if secret is not None:
+                os.close(secret)
         if action in ADMIN_FIELDS and output.strip() == "executed":
             return "명령 실행 완료 · 변경 결과 확인 대기"
         if action not in ADMIN_FIELDS and output.strip() == "verified":
@@ -310,5 +380,7 @@ def execute(prepared, values):
                 return "결과 미확인 · 전원 작업 요청을 전달했습니다. 호스트에서 확인하세요."
             if prepared.helper[0] in GUARDED:
                 return "결과 미확인 · 임시 적용됨. 3분 내에 변경 유지를 확인하세요."
+            if prepared.helper[0] == "user-password":
+                return "실제 변경 완료 · 새 비밀번호 저장과 다음 로그인 때 변경 요구 확인"
             return "실제 변경 완료 · 대상 상태 확인"
     return "결과 미확인 · 대상을 다시 조회하세요."

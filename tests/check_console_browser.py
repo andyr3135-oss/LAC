@@ -4,6 +4,7 @@ Run with python -m tests.check_console_browser after installing Playwright
 and its Chromium browser in a development environment.
 """
 import argparse
+import os
 import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -117,7 +118,7 @@ def capture(browser, app, output, expect):
                         page.get_by_text("지금 분석", exact=True).click()
                         expect(page.get_by_role("status").filter(has_text="최근 분석 결과")).to_be_visible()
                     elif path == "/manage":
-                        for label, expected in (("재부팅 예약", "shutdown -r +10"), ("APT 작업 예약", "systemd-run")):
+                        for label, expected in (("재부팅 예약", "shutdown -r +10"), ("정해진 작업 · 몇 분 후 1회", "systemd-run")):
                             page.get_by_role("link", name=label, exact=True).click()
                             drawer.locator("input[name=delay]").fill("10")
                             drawer.get_by_role("button", name="변경 내용 확인").click()
@@ -550,6 +551,97 @@ def exercise_service_failure(browser, output, expect, temporary):
         assert not errors, errors
 
 
+def exercise_password_schedule(browser, output, expect, temporary):
+    """Reset a password and register a preset repeat job. The helper call is mocked; the secret must stay off the page."""
+    from core import basic_controls, lac_admin, management
+    secret = "Browser-Reset-6614-pine"
+    app = create_app({"TESTING": True, "AUDIT_DB": Path(temporary) / "password-audit.sqlite3",
+                      "ADMIN_LIVE": True, "FIREWALL_LIVE": False})
+    student = SimpleNamespace(pw_uid=2001, pw_name="student01", pw_gid=2001)
+    sent = []
+
+    def helper(*args, stdin=None, **kwargs):
+        if stdin is not None:
+            sent.append(os.read(stdin, 1024).decode())
+        return "verified\n"
+
+    units = Path(temporary) / "units"
+    units.mkdir(exist_ok=True)
+    with (patch.object(basic_controls, "run", side_effect=helper),
+          patch.object(management, "account", return_value=student),
+          patch.object(management, "accounts", return_value=[("student01", "2001", "2001", "/home/student01", "/bin/bash")]),
+          patch.object(lac_admin, "UNIT_DIR", units),
+          patch.object(basic_controls, "schedules", return_value=("예약 없음", "패키지 목록 갱신 · 반복 · 12-28 03:30")),
+          session(browser, app, "light", 1200, 700) as context):
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(ORIGIN + "/manage?operation=user-password&user=student01&focus=user")
+        page.locator("details[data-drawer-url] > summary").click()
+        drawer = page.locator("#work-drawer")
+        drawer.get_by_role("button", name="변경 내용 확인", exact=True).click()
+        form = drawer.locator("form[data-drawer-apply]")
+        expect(form).to_be_visible(timeout=30000)
+        expect(drawer.locator(".notice").last).to_contain_text("chage -d 0")
+        expect(form.locator("input[name=password]")).to_have_attribute("autocomplete", "new-password")
+        form.locator("input[name=password]").fill(secret)
+        form.locator("input[name=password_confirm]").fill(secret + "x")
+        form.locator("[name=confirm]").check()
+        for theme in ("light", "dark"):
+            page.emulate_media(color_scheme=theme)
+            for width, height in VIEWPORTS:
+                page.set_viewport_size({"width": width, "height": height})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                form.scroll_into_view_if_needed()
+                page.screenshot(path=output / f"password-form-{theme}-{width}x{height}.png", animations="disabled")
+        form.locator("button").click()
+        page.locator("#confirm-dialog").get_by_role("button", name="적용 요청").click()
+        expect(drawer).to_contain_text("두 비밀번호가 다릅니다", timeout=20000)
+        assert not sent
+        form = drawer.locator("form[data-drawer-apply]")
+        form.locator("input[name=password]").fill(secret)
+        form.locator("input[name=password_confirm]").fill(secret)
+        form.locator("[name=confirm]").check()
+        form.locator("button").click()
+        page.locator("#confirm-dialog").get_by_role("button", name="적용 요청").click()
+        expect(drawer.locator(".drawer-content p[role=status]").first).to_contain_text("다음 로그인 때 변경 요구 확인", timeout=20000)
+        assert sent == [secret + "\n"], "helper must receive the secret by stdin only"
+        assert secret not in page.content()
+        page.screenshot(path=output / "password-result-light-1200x700.png", animations="disabled")
+        assert secret.encode() not in (Path(temporary) / "password-audit.sqlite3").read_bytes()
+
+        page.goto(ORIGIN + "/manage?operation=job-repeat")
+        page.locator("details[data-drawer-url] > summary").click()
+        drawer.locator("select[name=job]").select_option("refresh")
+        drawer.locator("select[name=day]").select_option("Mon")
+        expect(drawer.locator("input[name=at]")).to_have_attribute("type", "time")
+        drawer.locator("input[name=at]").fill("03:30")
+        drawer.get_by_role("button", name="변경 내용 확인", exact=True).click()
+        form = drawer.locator("form[data-drawer-apply]")
+        expect(form).to_be_visible(timeout=30000)
+        expect(drawer.locator(".notice").last).to_contain_text("매주 월요일 03:30")
+        expect(drawer.locator(".notice").last).to_contain_text("OnCalendar=Mon *-*-* 03:30:00")
+        for theme in ("light", "dark"):
+            page.emulate_media(color_scheme=theme)
+            for width, height in VIEWPORTS:
+                page.set_viewport_size({"width": width, "height": height})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.screenshot(path=output / f"job-repeat-{theme}-{width}x{height}.png", animations="disabled")
+        page.goto(ORIGIN + "/manage?operation=job-at")
+        page.locator("details[data-drawer-url] > summary").click()
+        expect(drawer.locator("input[name=when]")).to_have_attribute("type", "datetime-local")
+        expect(drawer.locator("#when-help")).to_contain_text("24시간")
+        page.goto(ORIGIN + "/manage")
+        expect(page.locator(".schedule-summary")).to_contain_text("패키지 목록 갱신 · 반복")
+        for theme in ("light", "dark"):
+            page.emulate_media(color_scheme=theme)
+            for width, height in ((1920, 1080), (1200, 700)):
+                page.set_viewport_size({"width": width, "height": height})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.screenshot(path=output / f"job-summary-{theme}-{width}x{height}.png", animations="disabled")
+        assert not errors, errors
+
+
 def seed_readiness_audit(database):
     from core import audit
     unit = "worker-health.service"
@@ -578,6 +670,7 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("/tmp/lac-browser-check"))
     parser.add_argument("--network-storage", action="store_true", help="네트워크와 스토리지 미리보기만 검사")
     parser.add_argument("--service-readiness", action="store_true", help="서비스 응답 확인 미리보기만 검사")
+    parser.add_argument("--password-schedule", action="store_true", help="비밀번호 재설정과 정해진 작업 예약만 검사")
     args = parser.parse_args()
     output = args.output
     output.mkdir(parents=True, exist_ok=True)
@@ -608,12 +701,16 @@ def main():
                     exercise_service_readiness(browser, app, output, expect)
                     exercise_service_failure(browser, output, expect, temporary)
                     return
+                if args.password_schedule:
+                    exercise_password_schedule(browser, output, expect, temporary)
+                    return
                 capture(browser, app, output, expect)
                 exercise(browser, app, output, expect)
                 exercise_handover(browser, app, output, expect)
                 exercise_enterprise(browser, app, output, expect)
                 exercise_service_readiness(browser, app, output, expect)
                 exercise_service_failure(browser, output, expect, temporary)
+                exercise_password_schedule(browser, output, expect, temporary)
         finally:
             browser.close()
 

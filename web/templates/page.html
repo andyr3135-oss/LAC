@@ -192,7 +192,7 @@
       <details class="selection-search detail-settings">
         <summary>사용자 설정</summary>
         <div class="detail-actions">
-          {% for op in ('user-lock', 'user-unlock') %}
+          {% for op in ('user-password', 'user-lock', 'user-unlock') %}
           <a class="button secondary compact" data-drawer-link href="{{ url_for('manage', operation=op, user=selected, focus='user') }}">{{ control_labels[op][0] }}</a>
           {% endfor %}
           <a class="button secondary compact remove-link" data-drawer-link href="{{ url_for('manage', operation='user-delete', user=selected, focus='user') }}">계정 제거</a>

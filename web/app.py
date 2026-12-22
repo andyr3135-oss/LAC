@@ -18,7 +18,7 @@ from flask import Flask, abort, g, jsonify, redirect, render_template, request, 
 from core import activity, audit, auth, files, file_tools, firewall, handover, management, practical, soc, soc_monitor, soc_response, telemetry
 from core.modules import GUIDE, MODULES
 from core import system
-from core import process_control, basic_controls as controls
+from core import process_control, basic_controls as controls, lac_admin
 from core.system import service_boot_state, JOURNAL_WINDOWS, PRIORITIES, ReadError, journal, run_result
 from web.settings import port, require_unprivileged, state_directory
 from web.learning import CATEGORIES, LABS, LESSONS, LESSON_COMMANDS, WORK_RECORD
@@ -810,7 +810,7 @@ def create_app(config=None):
             action=action, actions=management.ACTIONS, service_actions=management.MODULE_ACTIONS["services"], field_labels=management.FIELDS, fields=fields,
             managed_packages=management.MANAGED_PACKAGES,
             helper_ready=controls.helper_ready(action),
-            devices=devices, jobs=controls.LABELS, needs_helper=action in controls.ADMIN,
+            devices=devices, jobs=controls.LABELS, schedule_days=controls.DAYS, needs_helper=action in controls.ADMIN,
             schedules=controls.schedules() if not request.headers.get("X-LAC-Drawer") else None,
             values=values, focus=focus, back=back,
             profiles=profiles, profile_error=profile_error,
@@ -867,6 +867,17 @@ def create_app(config=None):
             if "content" not in request.form:
                 abort(400)
             values = dict(values, content=request.form["content"])
+        if action == "user-password":
+            secret = request.form.get("password", "")
+            problem = ("두 비밀번호가 다릅니다." if secret != request.form.get("password_confirm", "")
+                       else lac_admin.password_problem(values["user"], secret))
+            if problem:
+                try:
+                    prepared = management.plan(action, values)
+                except (ValueError, OSError, ReadError) as exc:
+                    return render_management(action, str(exc), 400, values=values)
+                return render_management(action, problem, 400, prepared=prepared, review=entry, values=values)
+            values = dict(values, password=secret)
         if action in ("keep", "restore") and review["identity"][-1] == "firewall" and not app.config["FIREWALL_LIVE"]:
             abort(403)
         database = app.config["AUDIT_DB"]

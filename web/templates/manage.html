@@ -39,7 +39,7 @@
     <h2>{{ action_label }} · 변경 내용 확인</h2>
     <dl class="change-summary">
       {% for field in fields %}{% if field not in ('content','revision') and values.get(field) %}
-      <div><dt>{{ field_labels[field][0] }}</dt><dd>{{ values[field] }}</dd></div>
+      <div><dt>{{ field_labels[field][0] }}</dt><dd>{{ jobs.get(values[field], values[field]) if field == 'job' else schedule_days.get(values[field], values[field]) if field == 'day' else values[field] }}</dd></div>
       {% endif %}{% endfor %}
     </dl>
     <p class="{{ 'notice error' if action in high_risk else 'notice' }}">{{ prepared.note or '실행 전에 대상을 확인하세요.' }}</p>
@@ -54,6 +54,11 @@
       {% if action == 'file-edit' %}<textarea hidden name="content">
 {{ values.content }}</textarea>{% endif %}
       <input type="hidden" name="entry" value="{{ review }}">
+      {% if action == 'user-password' %}
+      <label class="stacked-field">새 비밀번호<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required aria-describedby="password-help"></label>
+      <label class="stacked-field">새 비밀번호 확인<input type="password" name="password_confirm" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+      <small id="password-help" class="field-help">12~128자. 계정 이름을 넣지 않고 줄바꿈 없이 입력하세요. 사용자는 다음 로그인 때 새 비밀번호를 정해야 합니다.</small>
+      {% endif %}
       <label><input type="checkbox" name="confirm" value="yes" required> 이 변경을 Ubuntu에 실제로 적용합니다.</label>
       <button {% if action in high_risk %}class="danger-button"{% endif %}>{{ "관리자 인증 후 적용" if prepared.requires_admin else "변경 적용" }}</button>
       <a href="{{ url_for('manage', operation=action, path=values.get('path'), pid=values.get('pid'), focus=focus, user=values.get('user'), group=values.get('group')) }}" data-drawer-link>다시 선택</a>
@@ -129,7 +134,14 @@
           {% for d in devices %}<option value="{{ d.name }}">{{ d.name }} · {{ d.fstype }} · {{ d.mountpoints|select|join(', ') or '미연결' }}</option>{% endfor %}
         </select>
       {% elif field == 'job' %}
-        <select name="job" required>{% for key, name in jobs.items() %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select>
+        <select name="job" required>{% for key, name in jobs.items() %}<option value="{{ key }}"{% if values.get('job') == key %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+      {% elif field == 'day' %}
+        <select name="day" required>{% for key, name in schedule_days.items() %}<option value="{{ key }}"{% if values.get('day') == key %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+      {% elif field == 'when' %}
+        <input type="datetime-local" name="when" required step="60" value="{{ values.get('when', '') }}" aria-describedby="when-help">
+        <small id="when-help" class="field-help">지금부터 24시간 안의 시각만 예약할 수 있습니다. 미리보기 후 시각이 지나면 적용하지 않습니다.</small>
+      {% elif field == 'at' %}
+        <input type="time" name="at" required step="60" value="{{ values.get('at', '03:00') }}">
       {% elif field == 'profile' %}
         <select name="profile" required {% if profile_error %}disabled{% endif %}>
           <option value="">프로필 선택</option>

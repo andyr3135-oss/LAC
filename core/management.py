@@ -75,7 +75,7 @@ ACTIONS = {
 }
 HIGH_RISK = {"power-now", "reboot-now", "power-off", "power-reboot", "user-lock", "user-unlock",
              "file-owner", "file-edit", "network-activate", "network-static", "network-dhcp", "disk-unmount",
-             "process-term", "file-delete", "member-remove", "user-delete", "group-delete", "package-remove",
+             "process-term", "file-delete", "user-password", "job-repeat", "member-remove", "user-delete", "group-delete", "package-remove",
              "service-stop", "service-restart", "service-disable", "restore", "keep"}
 FILE_MUTATIONS = {"file-rename", "file-delete"}
 

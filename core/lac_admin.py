@@ -9,11 +9,13 @@ from pathlib import Path
 import pwd
 import re
 import secrets
+import shlex
 import shutil
 import stat
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta
 from uuid import UUID
 
 HELPER = "/usr/local/libexec/lac/control"
@@ -25,8 +27,15 @@ SYSTEMCTL = "/usr/bin/systemctl"
 RUN = "/usr/bin/systemd-run"
 APT = "/usr/bin/apt-get"
 PASSWD = "/usr/bin/passwd"
+CHPASSWD = "/usr/sbin/chpasswd"
+CHAGE = "/usr/bin/chage"
+SHADOW = Path("/etc/shadow")
+PASSWORD_LENGTH = (12, 128)
 SHUTDOWN = "/usr/sbin/shutdown"
-JOBS = {"refresh": (APT, "update"), "download": (APT, "--download-only", "--yes", "--no-remove", "upgrade")}
+JOBS = {"refresh": (APT, "update"), "download": (APT, "--download-only", "--yes", "--no-remove", "upgrade"),
+        "reboot": (SYSTEMCTL, "reboot")}
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+UNIT_DIR = Path("/etc/systemd/system")
 BUS = ("/usr/bin/busctl", "call", "org.freedesktop.NetworkManager",
        "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager")
 
@@ -64,6 +73,89 @@ def minutes(value):
 
 def regular(number):
     return 1000 <= number < 60000
+
+
+def clock(value):
+    if not re.fullmatch("([01][0-9]|2[0-3]):[0-5][0-9]", value):
+        raise ValueError("시각을 HH:MM 형식으로 입력하세요.")
+    return value
+
+
+def calendar(day, at):
+    if day != "daily" and day not in WEEKDAYS:
+        raise ValueError("반복 요일을 선택하세요.")
+    return ("" if day == "daily" else day + " ") + "*-*-* " + clock(at) + ":00"
+
+
+def once(stamp, now=None):
+    """Accept only a minute within the next 24 hours, so a stale preview cannot schedule the past."""
+    moment = datetime.strptime(stamp, "%Y-%m-%d %H:%M")
+    now = now or datetime.now()
+    if not now < moment <= now + timedelta(days=1):
+        raise ValueError("다음 24시간 안의 시각만 예약할 수 있습니다.")
+    return stamp
+
+
+def repeat_units(job):
+    """Fixed unit text; only a listed job and a validated calendar enter the files."""
+    name = "lac-repeat-" + job
+    return name, (UNIT_DIR / (name + ".service"), UNIT_DIR / (name + ".timer"))
+
+
+def repeat_text(job, cal):
+    service = ("[Unit]\nDescription=LAC repeated job " + job + "\n\n[Service]\nType=oneshot\n"
+               "Environment=DEBIAN_FRONTEND=noninteractive\nExecStart=" + shlex.join(JOBS[job]) + "\n")
+    timer = ("[Unit]\nDescription=LAC repeated schedule " + job + "\n\n[Timer]\nOnCalendar=" + cal +
+             "\nAccuracySec=1min\nPersistent=" + ("false" if job == "reboot" else "true") +
+             "\n\n[Install]\nWantedBy=timers.target\n")
+    return service, timer
+
+
+class Rejected(Exception):
+    """The system password policy refused the new password."""
+
+
+def password_problem(name, secret):
+    """Return a reason the password is unusable, or None. Never echo the password itself."""
+    low, high = PASSWORD_LENGTH
+    if not low <= len(secret) <= high:
+        return f"비밀번호는 {low}~{high}자로 입력하세요."
+    if any(ord(char) < 32 or ord(char) == 127 for char in secret):
+        return "비밀번호에 줄바꿈이나 제어 문자를 넣을 수 없습니다."
+    if name.casefold() in secret.casefold():
+        return "비밀번호에 계정 이름을 넣을 수 없습니다."
+    if len(set(secret)) < 4:
+        return "같은 문자를 반복한 비밀번호는 사용할 수 없습니다."
+    return None
+
+
+def shadow_fields(name):
+    for line in SHADOW.read_text(encoding="utf-8").splitlines():
+        fields = line.split(":")
+        if fields[0] == name:
+            return fields
+    raise ValueError("missing shadow entry")
+
+
+def reset_password(uid, name, expected_uid):
+    """Set a password read from stdin and force a change at next login. The secret never reaches argv."""
+    person = pwd.getpwnam(name)
+    check(re.fullmatch("[a-z_][a-z0-9_-]{0,31}", name) and regular(person.pw_uid))
+    check(person.pw_uid != uid and person.pw_uid == int(expected_uid))
+    secret = sys.stdin.read(PASSWORD_LENGTH[1] * 4 + 2)
+    secret = secret[:-1] if secret.endswith("\n") else secret
+    check(password_problem(name, secret) is None)
+    before = shadow_fields(name)[1]
+    try:
+        subprocess.run((CHPASSWD,), input=f"{name}:{secret}\n", check=True, capture_output=True, text=True, timeout=45,
+                       env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"})
+    except subprocess.CalledProcessError as exc:
+        raise Rejected from exc
+    finally:
+        secret = None
+    call(CHAGE, "-d", "0", name)
+    after = shadow_fields(name)
+    check(after[1] != before and after[1].startswith("$") and after[2] == "0")
 
 
 def admin_command(action, operands):
@@ -304,6 +396,8 @@ def dispatch(uid, action, args):
         check(call(PASSWD, "-S", name).split()[1] == ("P" if lock else "L"))
         call(PASSWD, "-l" if lock else "-u", name)
         check(call(PASSWD, "-S", name).split()[1] == ("L" if lock else "P"))
+    elif action == "user-password":
+        reset_password(uid, *args)
     elif action == "file-owner":
         owner_change(uid, *args)
     elif action in ("power-now", "reboot-now"):
@@ -324,13 +418,38 @@ def dispatch(uid, action, args):
         check(re.fullmatch("[a-z0-9][a-z0-9+.-]{1,100}", name) and re.fullmatch("[a-zA-Z0-9.:+~-]+", version))
         call(APT, "--only-upgrade", "--no-remove", "--yes", "install", "--", name + "=" + version, timeout=900)
         check(call("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status} ${Version}", "--", name) == "installed " + version)
-    elif action == "job-add":
-        job, delay = args
-        check(job in JOBS)
+    elif action in ("job-add", "job-at"):
+        job, when = args
+        check(job in JOBS and not (job == "reboot" and (STATE / "pending").exists()))
         unit = "lac-job-" + job
-        call(RUN, "--unit=" + unit, "--on-active=" + minutes(delay) + "min", "--timer-property=AccuracySec=1s",
+        timing = ("--on-active=" + minutes(when) + "min" if action == "job-add"
+                  else "--on-calendar=" + once(when) + ":00")
+        call(RUN, "--unit=" + unit, timing, "--timer-property=AccuracySec=1s",
              "--property=Environment=DEBIAN_FRONTEND=noninteractive", *JOBS[job])
         check(call(SYSTEMCTL, "is-active", unit + ".timer") == "active")
+    elif action == "job-repeat":
+        job, day, at = args
+        check(job in JOBS)
+        name, paths = repeat_units(job)
+        check(not any(path.exists() for path in paths))
+        for path, text in zip(paths, repeat_text(job, calendar(day, at))):
+            temporary = path.with_name("." + path.name + ".new")
+            temporary.write_text(text, encoding="utf-8")
+            temporary.chmod(0o644)
+            temporary.replace(path)
+        call(SYSTEMCTL, "daemon-reload")
+        call(SYSTEMCTL, "enable", "--now", name + ".timer")
+        check(call(SYSTEMCTL, "is-active", name + ".timer") == "active")
+        check(call(SYSTEMCTL, "is-enabled", name + ".timer") == "enabled")
+    elif action == "job-repeat-cancel":
+        check(args[0] in JOBS)
+        name, paths = repeat_units(args[0])
+        check(all(path.exists() for path in paths))
+        call(SYSTEMCTL, "disable", "--now", name + ".timer")
+        for path in paths:
+            path.unlink()
+        call(SYSTEMCTL, "daemon-reload")
+        check(call(SYSTEMCTL, "show", "-p", "LoadState", "--value", name + ".timer") == "not-found")
     elif action == "job-cancel":
         check(args[0] in JOBS)
         unit = "lac-job-" + args[0] + ".timer"
@@ -358,5 +477,7 @@ if __name__ == "__main__":
         check(regular(uid) or (uid == -1 and sys.argv[1] == "restore"))
         dispatch(uid, sys.argv[1], sys.argv[2:])
         print("executed" if sys.argv[1] in ADMIN_FIELDS else "verified")
+    except Rejected:
+        sys.exit(3)
     except Exception:
         sys.exit(1)
