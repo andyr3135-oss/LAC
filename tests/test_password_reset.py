@@ -38,7 +38,7 @@ class PasswordPlan(unittest.TestCase):
         prepared = self.plan()
         self.assertEqual(prepared.helper, ("user-password", "student01", "2001"))
         self.assertEqual(prepared.args, (lac_admin.CHPASSWD,))
-        self.assertIn("chage -d 0", prepared.note)
+        self.assertIn("다음 로그인 때 비밀번호를 직접 바꿔야", prepared.note)
         self.assertIn("user-password", management.HIGH_RISK)
         for uid in (1000, 0, 70000):
             with self.subTest(uid=uid), self.assertRaises(ValueError):

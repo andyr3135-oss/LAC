@@ -60,7 +60,7 @@ class SchedulePlan(unittest.TestCase):
         later = (datetime.now() + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M")
         prepared = management.plan("job-at", {"job": "reboot", "when": later})
         self.assertEqual(prepared.helper, ("job-at", "reboot", later.replace("T", " ")))
-        self.assertIn("재부팅", prepared.note)
+        self.assertIn("다시 시작하면 예약이 사라집니다", prepared.note)
         for job in ("shell", "../x", ""):
             with self.subTest(job=job), self.assertRaises(ValueError):
                 management.plan("job-at", {"job": job, "when": later})

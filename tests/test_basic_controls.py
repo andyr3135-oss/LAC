@@ -140,7 +140,7 @@ class BasicTests(unittest.TestCase):
         with patch.object(controls, "partitions", return_value={"test": disk}):
             plan = management.plan("disk-unmount", values)
             for state, suffix, message in [
-                ("error", "NotAuthorizedCanObtain", "PolicyKit"),
+                ("error", "NotAuthorizedCanObtain", "관리자 인증 창"),
                 ("error", "DeviceBusy", "사용 중"),
                 ("timeout", "", "결과 미확인"),
             ]:

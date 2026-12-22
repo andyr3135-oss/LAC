@@ -223,10 +223,10 @@ def network_plan(action, values):
         raise ValueError("연결 프로필을 찾을 수 없습니다.")
     verify = (NMCLI, "connection", "show", "uuid", profile)
     base = (NMCLI, "connection", "modify", "uuid", profile)
-    note = "프로필을 저장합니다. 실제 연결에 반영하려면 별도로 프로필을 활성화하세요."
+    note = "설정만 저장합니다. 실제 연결에 반영하려면 이어서 ‘연결 프로필 활성화’를 실행하세요."
     if action == "network-activate":
         return Plan((NMCLI, "--wait", "25", "connection", "up", "uuid", profile),
-                    (NMCLI, "connection", "show", "--active"), "활성화 중 네트워크 연결이 끊길 수 있습니다.")
+                    (NMCLI, "connection", "show", "--active"), "적용하는 동안 네트워크가 잠깐 끊길 수 있습니다.")
     if action == "network-dhcp":
         return Plan(base + ("ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", ""), verify, note)
     address, gateway = static_ipv4(values["address"], values["gateway"])
@@ -270,7 +270,7 @@ def plan(action, values):
         if not re.fullmatch(r"[0-7]{3}", mode):
             raise ValueError("640과 같이 8진수 3자리로 입력하세요.")
         with owned_file(relative) as (_, info):
-            note = f"현재 권한 {stat.S_IMODE(info.st_mode):03o} · 지정한 항목 한 개의 권한을 변경합니다."
+            note = f"선택한 항목 하나의 권한을 바꿉니다 (현재 {stat.S_IMODE(info.st_mode):03o})."
             identity = (info.st_dev, info.st_ino, stat.S_IMODE(info.st_mode))
         absolute = str(Path(pwd.getpwuid(os.geteuid()).pw_dir) / relative)
         return Plan(("/usr/bin/chmod", mode, "--", absolute), ("stat", "-c", "%a %n", "--", absolute),
@@ -371,14 +371,14 @@ def admin_plan(action, values):
     if action in READY_ACTIONS:
         port = ready_port(values.get("ready_port", ""))
         if port is None:
-            note = "systemd 실행 상태만 확인합니다. 요청을 받을 준비가 됐는지는 확인하지 않습니다. 확인하려면 서비스가 수신하는 루프백 포트를 입력하세요."
+            note = "서비스가 켜졌는지만 확인합니다. 실제로 요청을 받을 수 있는지도 확인하려면 서비스가 쓰는 포트를 입력하세요."
         else:
             current = run(SYSTEMCTL, "show", "--property=ActiveState", "--value", name).strip()
             if current != "active" and probe_port(port, timeout=0.5) == "accepted":
                 raise ValueError(f"서비스가 {current or '알 수 없음'} 상태인데 {READY_HOST}:{port}가 이미 연결을 받고 있습니다. "
                                  "다른 프로세스의 응답과 구분할 수 없으니 포트를 확인하세요.")
-            note = (f"systemd가 active로 바뀐 뒤 {READY_HOST}:{port} TCP 연결을 최대 {READY_TIMEOUT:g}초 확인합니다. "
-                    "연결 수락은 수신 중인 프로세스가 있다는 뜻이며 HTTP 응답 내용이나 포트 소유 서비스는 확인하지 않습니다.")
+            note = (f"서비스가 켜진 뒤 {port}번 포트가 연결을 받는지 최대 {READY_TIMEOUT:g}초 확인합니다. "
+                    "연결을 받으면 준비된 것으로 보지만, 응답 내용까지 확인하지는 않습니다.")
     if action in MODULE_ACTIONS["services"]:
         prop = "ActiveState"
         if action in ("service-enable", "service-disable"):
@@ -388,21 +388,21 @@ def admin_plan(action, values):
                 raise ValueError("자동 시작은 enabled 또는 disabled 상태의 서비스만 변경할 수 있습니다.")
             if (current == "enabled") == (action == "service-enable"):
                 raise ValueError("이미 요청한 자동 시작 상태입니다.")
-            note = "부팅 시 자동 시작 설정을 변경합니다. 현재 실행 상태는 유지됩니다."
+            note = "컴퓨터를 켤 때 자동으로 시작할지만 바꿉니다. 지금 실행 중인지는 그대로입니다."
         verify = (SYSTEMCTL, "show", "--property=" + prop, "--value", name)
     elif action.startswith("package-"):
         verify = ("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status} ${Version}", "--", name)
-        note = ("호스트의 APT 저장소에서 패키지와 필수 의존성을 설치합니다." if action == "package-install"
-                else "선택한 패키지만 제거 요청합니다. 다른 패키지가 사용 중이면 dpkg가 거부할 수 있습니다.")
+        note = ("프로그램과 함께 필요한 구성 요소를 설치합니다." if action == "package-install"
+                else "선택한 프로그램만 제거합니다. 다른 프로그램이 사용 중이면 제거가 거부될 수 있습니다.")
     elif action in MEMBERSHIP:
         verify = ("id", "-g" if action == "primary-group" else "-G", name)
-        note = "그룹 권한이 바뀝니다. 로그인 중인 세션에는 다시 로그인해야 반영될 수 있습니다."
+        note = "그룹 권한이 바뀝니다. 이미 로그인한 사용자는 다시 로그인해야 반영될 수 있습니다."
     else:
         verify = ("getent", "passwd" if action.startswith("user-") else "group", operands[-1])
         note = {
-            "user-add": "홈을 생성합니다. 비밀번호 로그인은 초기 상태에서 잠겨 있습니다.",
-            "user-delete": "계정을 제거합니다. 홈 디렉터리와 파일은 보존합니다.",
-            "group-delete": "다른 사용자의 기본 그룹인 경우 Linux에서 제거를 거부합니다.",
+            "user-add": "홈 폴더를 함께 만듭니다. 처음에는 비밀번호 로그인이 잠겨 있으니 이어서 비밀번호를 설정하세요.",
+            "user-delete": "계정을 삭제합니다. 홈 폴더와 파일은 지우지 않고 남겨 둡니다.",
+            "group-delete": "어떤 사용자의 기본 그룹이면 삭제되지 않습니다.",
         }.get(action, "")
     return Plan(args, verify, note, identity or None, helper, port)
 

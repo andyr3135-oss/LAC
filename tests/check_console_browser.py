@@ -447,7 +447,7 @@ def exercise_service_readiness(browser, app, output, expect):
         form = drawer.locator("form[data-drawer-apply]")
         expect(form).to_be_visible(timeout=30000)
         expect(drawer.locator(".change-summary")).to_contain_text("18461")
-        expect(drawer.locator(".notice").last).to_contain_text("127.0.0.1:18461")
+        expect(drawer.locator(".notice").last).to_contain_text("18461번 포트가 연결을 받는지")
         drawer.get_by_text("실행할 명령과 확인 방법", exact=True).click()
         expect(drawer.locator(".selection-search code").nth(1)).to_contain_text("/dev/tcp/127.0.0.1/18461")
         for theme in ("light", "dark"):
@@ -582,7 +582,7 @@ def exercise_password_schedule(browser, output, expect, temporary):
         drawer.get_by_role("button", name="변경 내용 확인", exact=True).click()
         form = drawer.locator("form[data-drawer-apply]")
         expect(form).to_be_visible(timeout=30000)
-        expect(drawer.locator(".notice").last).to_contain_text("chage -d 0")
+        expect(drawer.locator(".notice").last).to_contain_text("다음 로그인 때 비밀번호를 직접 바꿔야")
         expect(form.locator("input[name=password]")).to_have_attribute("autocomplete", "new-password")
         form.locator("input[name=password]").fill(secret)
         form.locator("input[name=password_confirm]").fill(secret + "x")
@@ -620,7 +620,7 @@ def exercise_password_schedule(browser, output, expect, temporary):
         form = drawer.locator("form[data-drawer-apply]")
         expect(form).to_be_visible(timeout=30000)
         expect(drawer.locator(".notice").last).to_contain_text("매주 월요일 03:30")
-        expect(drawer.locator(".notice").last).to_contain_text("OnCalendar=Mon *-*-* 03:30:00")
+        expect(drawer.locator(".notice").last).to_contain_text("매주 월요일 03:30에 실행합니다")
         for theme in ("light", "dark"):
             page.emulate_media(color_scheme=theme)
             for width, height in VIEWPORTS:

@@ -43,7 +43,7 @@ def apply(rule):
     if rule != "ufw " + " ".join(args):
         raise ValueError("저장된 미리보기 규칙을 다시 확인하세요.")
     if not available():
-        return "실패 · pkexec 또는 UFW를 실행할 수 없습니다."
+        return "실패 · 관리자 인증 도구 또는 방화벽(UFW)을 실행할 수 없습니다."
     try:
         result = run(privilege.PKEXEC, "--disable-internal-agent", basic_controls.HELPER, "firewall", *args,
             timeout=privilege.AUTH_TIMEOUT)

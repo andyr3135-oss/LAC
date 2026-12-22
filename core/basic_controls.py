@@ -41,7 +41,7 @@ ACTIONS = {
 }
 LABELS = {"refresh": "패키지 목록 갱신", "download": "업데이트 파일 다운로드", "reboot": "시스템 재부팅"}
 NOTES = {"refresh": "패키지를 설치하지 않습니다.", "download": "파일만 내려받고 설치하지 않습니다.",
-         "reboot": "실행 시각에 호스트가 재부팅되어 연결과 저장하지 않은 작업이 사라집니다. 꺼져 있던 동안 놓친 재부팅은 실행하지 않습니다."}
+         "reboot": "정한 시각에 컴퓨터가 다시 시작되어 연결과 저장하지 않은 작업이 사라집니다. 꺼져 있던 동안 지난 예약은 나중에 실행하지 않습니다."}
 DAYS = {"daily": "매일", **dict(zip(WEEKDAYS, ("매주 월요일", "매주 화요일", "매주 수요일", "매주 목요일",
                                                "매주 금요일", "매주 토요일", "매주 일요일")))}
 SHORTCUTS = {"storage": ("disk-mount", "disk-unmount"),
@@ -208,7 +208,7 @@ def plan(action, v):
         if user.pw_uid == os.geteuid():
             raise ValueError("콘솔 실행 계정은 변경할 수 없습니다.")
         args = (PASSWD, "-l" if action == "user-lock" else "-u", user.pw_name)
-        return Plan(args, (PASSWD, "-S", user.pw_name), "비밀번호 로그인만 변경합니다. 기존 세션과 SSH 키는 유지됩니다.",
+        return Plan(args, (PASSWD, "-S", user.pw_name), "비밀번호로 로그인하는 것만 막거나 풉니다. 이미 로그인한 화면과 SSH 키 로그인은 그대로입니다.",
                     (user.pw_uid,), (action, user.pw_name, str(user.pw_uid)))
     if action == "user-password":
         user = account(identity_name(v["user"]))
@@ -217,8 +217,8 @@ def plan(action, v):
         if user.pw_uid not in regular_range("UID"):
             raise ValueError("일반 사용자 계정만 선택할 수 있습니다.")
         return Plan((CHPASSWD,), (CHAGE, "-l", user.pw_name),
-                    "새 비밀번호는 다음 단계에서 입력합니다. 표준 입력으로 chpasswd에 전달하고 chage -d 0으로 다음 로그인 때 변경을 요구합니다. "
-                    "잠긴 계정은 잠금이 풀립니다. 기존 세션과 SSH 키 로그인은 유지됩니다. 비밀번호는 감사 기록과 실행 기록에 남기지 않습니다.",
+                    "다음 단계에서 새 비밀번호를 두 번 입력합니다. 사용자는 다음 로그인 때 비밀번호를 직접 바꿔야 합니다. "
+                    "잠긴 계정은 잠금이 풀리고, 이미 로그인한 화면과 SSH 키 로그인은 그대로입니다. 입력한 비밀번호는 어디에도 기록하지 않습니다.",
                     (user.pw_uid,), (action, user.pw_name, str(user.pw_uid)))
     if action == "file-owner":
         user, team = account(identity_name(v["user"])), group(identity_name(v["group"]))
@@ -230,7 +230,7 @@ def plan(action, v):
                 raise ValueError("특수 권한 또는 하드 링크가 있는 대상은 변경할 수 없습니다.")
             key = (info.st_dev, info.st_ino, info.st_ctime_ns)
         return Plan(("chown", user.pw_name + ":" + team.gr_name, "--", v["path"]), ("stat", "--", v["path"]),
-                    f"현재 UID {info.st_uid} · GID {info.st_gid}. 소유권을 넘기면 편집 권한을 잃을 수 있습니다.",
+                    "소유자를 다른 계정으로 바꾸면 지금 계정에서 이 파일을 더 이상 편집하지 못할 수 있습니다.",
                     key, (action, v["path"], *map(str, key), user.pw_name, team.gr_name))
     if action == "file-edit":
         before, version, _ = read_text(v["path"])
@@ -238,18 +238,18 @@ def plan(action, v):
         if v["revision"] != version or len(content.encode()) > 16384 or "\0" in content or content == before:
             raise ValueError("변경 내용과 파일 버전을 확인하세요. 최대 16 KiB입니다.")
         return Plan(("tee", "--", v["path"]), ("stat", "--", v["path"]),
-                    f"UTF-8 · {len(before.encode())} → {len(content.encode())}바이트. 기존 내용을 교체합니다.",
+                    f"파일 내용을 새로 입력한 내용으로 바꿉니다 ({len(before.encode())} → {len(content.encode())}바이트).",
                     (version, hashlib.sha256(content.encode()).hexdigest()))
     if action in ("power-now", "reboot-now"):
         return Plan(("systemctl", "--no-block", "poweroff" if action == "power-now" else "reboot"),
-                    ("uptime", "-s"), "즉시 연결이 끊깁니다. 저장하지 않은 작업은 사라질 수 있습니다.",
+                    ("uptime", "-s"), "바로 전원이 꺼지거나 다시 시작되어 연결이 끊깁니다. 저장하지 않은 작업은 사라질 수 있습니다.",
                     None, (action,))
     if action.startswith("power-"):
         if action == "power-cancel":
             args = ("-c",)
         else:
             args = ("-P" if action == "power-off" else "-r", "+" + minutes(v["delay"]))
-        return Plan((SHUTDOWN, *args), ("shutdown", "--show"), "호스트 전체에 적용됩니다. 작업을 저장하세요. 취소는 기존 전원 예약에도 적용됩니다.",
+        return Plan((SHUTDOWN, *args), ("shutdown", "--show"), "이 컴퓨터 전체에 적용되니 열린 작업을 먼저 저장하세요. 예약 취소는 다른 곳에서 건 전원 예약도 함께 취소합니다.",
                     None, (action, *([args[1][1:]] if len(args) > 1 else [])))
     if action.startswith("disk-"):
         name = v["device"]
@@ -262,7 +262,7 @@ def plan(action, v):
             raise ValueError("미사용 파티션만 연결하고 미디어 경로의 단일 마운트만 해제할 수 있습니다.")
         args = (UDISKS, "mount" if mount else "unmount", "-b", "/dev/" + name)
         return Plan(args + (("-o", "ro,nosuid,nodev,noexec") if mount else ()),
-                    ("lsblk", "-o", "NAME,MOUNTPOINTS", "/dev/" + name), "UDisks 권한 정책을 사용합니다. 포맷하지 않습니다.",
+                    ("lsblk", "-o", "NAME,MOUNTPOINTS", "/dev/" + name), "읽기 전용으로 연결하거나 연결을 해제합니다. 디스크 내용을 지우거나 포맷하지 않습니다.",
                     (d["maj:min"], d["uuid"], *mounts))
     if action == "package-upgrade":
         name = v["upgrade"]
@@ -276,7 +276,7 @@ def plan(action, v):
         args = (APT, "--only-upgrade", "--no-remove", "--yes", "install", "--", name + "=" + match[2])
         simulation = run(APT, "-s", *args[1:], timeout=20)
         changes = [line.split()[1] for line in simulation.splitlines() if line.startswith("Inst ")]
-        return Plan(args, ("dpkg-query", "-W", name), f"{match[1]} → {match[2]} · 변경 예정 {len(changes)}개 · " + ", ".join(changes[:15]),
+        return Plan(args, ("dpkg-query", "-W", name), f"현재 {match[1]} → 새 버전 {match[2]}. 함께 바뀌는 패키지 {len(changes)}개: " + ", ".join(changes[:15]),
                     (hashlib.sha256(simulation.encode()).hexdigest(),), (action, name, match[2]))
     if action.startswith("job-"):
         job = v["job"]
@@ -290,25 +290,24 @@ def plan(action, v):
                 if not timer.exists():
                     raise ValueError("해제할 반복 예약이 없습니다.")
                 return Plan(("systemctl", "disable", "--now", name + ".timer"), verify,
-                            f"반복 예약과 단위 파일 {service.name}, {timer.name}을 삭제합니다.", None, (action, job))
+                            "반복 예약을 해제합니다. 이미 실행된 결과는 그대로입니다.", None, (action, job))
             if timer.exists() or service.exists():
                 raise ValueError("이 작업의 반복 예약이 이미 있습니다. 먼저 해제하세요.")
             rule = calendar(v["day"], v["at"])
             return Plan(("systemctl", "enable", "--now", name + ".timer"), verify,
-                        f"{DAYS[v['day']]} {v['at']} · OnCalendar={rule} · 실행: {command}. "
-                        f"{timer.parent}에 단위 파일 두 개를 만들고 재부팅 후에도 유지됩니다. {NOTES[job]}",
+                        f"{DAYS[v['day']]} {v['at']}에 실행합니다. 컴퓨터를 다시 켜도 예약이 유지됩니다. {NOTES[job]}",
                         None, (action, job, v["day"], v["at"]))
         unit = "lac-job-" + job
         verify = ("systemctl", "list-timers", unit + ".timer")
         if action == "job-cancel":
-            return Plan(("systemctl", "stop", unit + ".timer"), verify, "실행 전의 1회 예약만 취소합니다.", None, (action, job))
+            return Plan(("systemctl", "stop", unit + ".timer"), verify, "아직 실행되지 않은 1회 예약을 취소합니다.", None, (action, job))
         if action == "job-at":
             stamp = once(v["when"].replace("T", " "))
             return Plan(("systemd-run", "--unit=" + unit, "--on-calendar=" + stamp + ":00", *JOBS[job]), verify,
-                        f"{stamp} 1회 · 실행: {command}. 재부팅 시 사라집니다. {NOTES[job]}", None, (action, job, stamp))
+                        f"{stamp}에 한 번 실행합니다. 그 전에 컴퓨터를 다시 시작하면 예약이 사라집니다. {NOTES[job]}", None, (action, job, stamp))
         delay = minutes(v["delay"])
         return Plan(("systemd-run", "--unit=" + unit, "--on-active=" + delay + "min", *JOBS[job]),
-                    verify, f"{delay}분 후 1회 · 실행: {command}. 재부팅 시 사라집니다. {NOTES[job]}", None, (action, job, delay))
+                    verify, f"{delay}분 뒤 한 번 실행합니다. 그 전에 컴퓨터를 다시 시작하면 예약이 사라집니다. {NOTES[job]}", None, (action, job, delay))
     if action in ("keep", "restore"):
         item = pending()
         if not item:
@@ -330,7 +329,7 @@ def execute(prepared, values):
             if exc.state in ("timeout", "limit"):
                 return "결과 미확인 · UDisks 응답을 확인하지 못했습니다. 마운트 상태를 다시 조회하세요."
             if "org.freedesktop.UDisks2.Error.NotAuthorized" in exc.diagnostic:
-                return "실패 · UDisks 승인을 받지 못했습니다. 로그인 세션의 PolicyKit 인증 창을 확인하세요."
+                return "실패 · 디스크 연결 승인을 받지 못했습니다. 화면에 뜬 관리자 인증 창을 확인하세요."
             if "org.freedesktop.UDisks2.Error.DeviceBusy" in exc.diagnostic:
                 return "실패 · 파티션을 사용 중입니다. 열린 파일과 폴더를 닫은 뒤 다시 시도하세요."
             raise
