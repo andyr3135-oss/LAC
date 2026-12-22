@@ -1,6 +1,208 @@
-# Linux Administration Center
+<p align="center">
+  <img src="docs/screenshots/readme/hero.png" alt="LAC 대표 화면: 대시보드와 서비스 재시작 변경 확인 패널">
+</p>
 
-명령어 입력 없이 Ubuntu 호스트를 관리하는 로컬 콘솔입니다. Flask 웹 화면과 Textual 터미널 화면에서 호스트 상태, 사용자와 그룹, 네트워크, 프로세스, systemd 서비스, Journal을 조회할 수 있습니다.
+LAC · Linux Administration Center
+=================================
+
+**명령어 없이 Ubuntu 호스트를 관리하고, 화면 작업이 실제로 어떤 명령으로 실행되는지 배우는 로컬 관리 콘솔**
+
+Flask 웹 콘솔과 Textual 터미널 화면에서 호스트 상태, 사용자·그룹, 네트워크, 프로세스, systemd 서비스, 방화벽, Journal을 다룹니다. 모든 변경은 **작업 선택 → 변경 미리보기(실행할 명령 표시) → 관리자 인증 후 적용 → 운영체제 재조회 검증** 순서로 진행되고 감사 기록에 남습니다.
+
+![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04-e95420)
+![Python](https://img.shields.io/badge/Python-3.10+-3776ab)
+![Flask](https://img.shields.io/badge/Flask-Gunicorn-0f766e)
+![Textual](https://img.shields.io/badge/TUI-Textual%203.7-5b21b6)
+![PolicyKit](https://img.shields.io/badge/권한-PolicyKit%20%C2%B7%20root%20helper-b45309)
+![systemd](https://img.shields.io/badge/systemd-NetworkManager%20%C2%B7%20UFW-334155)
+![theme](https://img.shields.io/badge/Light%20%2F%20Dark-4%20해상도%20검증-475569)
+
+[작업 흐름](#작업-흐름) · [주요 기능](#주요-기능) · [아키텍처](#아키텍처) · [화면 갤러리](#화면-갤러리) · [검증 기록](#검증-기록) · [로드맵](#개발-진행도와-로드맵) · [빠른 시작](#빠른-시작)
+
+> [!WARNING]
+> 실제 시스템을 변경하는 도구입니다. 처음에는 [격리 VM](docs/VM_ADMIN.md)에서 `./scripts/lac-lab`으로 실행하고, 운영 호스트에서는 `LAC_ENABLE_ADMIN=0 LAC_ENABLE_FIREWALL=0 ./run.sh`로 미리보기만 켜서 확인하세요.
+
+> [!IMPORTANT]
+> 서버는 일반 계정과 루프백 주소로만 실행되며 세션·CSRF·PolicyKit 권한 경계를 유지합니다. Ubuntu 데스크톱의 PolicyKit 인증 창 승인 흐름은 추가 검증이 남아 있습니다.
+
+<p align="center"><img src="docs/screenshots/readme/dashboard.png" alt="대시보드: 교대 점검, CPU·메모리·디스크·네트워크 카드, 실시간 자원 추이, 호스트 정보"></p>
+
+작업 흐름
+--------
+
+```mermaid
+flowchart LR
+    A["작업 선택<br/>서비스 · 계정 · 방화벽 …"] --> B["변경 미리보기<br/>실행할 명령과 위험 표시"]
+    B --> C{"확인란 + 관리자 인증<br/>PolicyKit"}
+    C --> D["root 권한 도구<br/>인수 재검사 · argv 실행"]
+    D --> E["운영체제 재조회<br/>상태 · 포트 · HTTP 응답"]
+    E --> F[("감사 기록<br/>명령 · 결과 · 소요 시간")]
+    D -. 네트워크 · 방화벽 .-> G["3분 자동 복구 타이머<br/>유지 선택 시 확정"]
+```
+
+| 단계 | 화면 | 터미널에서 같은 확인 |
+| --- | --- | --- |
+| ① 선택 | 서비스·사용자·그룹·패키지·네트워크·방화벽 작업 | — |
+| ② 미리보기 | 실행할 명령, 위험 수준, 영향 범위 | 표시된 명령을 복사해 직접 실행 가능 |
+| ③ 적용 | 확인란 선택 후 관리자 인증 | `sudo` 대신 PolicyKit |
+| ④ 검증 | 실행 상태와 응답 준비를 구분해 재조회 | `systemctl status`, `getent`, `ufw status numbered` |
+| ⑤ 기록 | 감사 기록과 CLI 실행 기록 | 결과·종료 코드·소요 시간 |
+
+<table>
+  <tr><th>서비스 재시작 · 변경 내용 확인</th><th>시작 직후 종료한 서비스의 원인 로그</th></tr>
+  <tr>
+    <td><img src="docs/screenshots/readme/service-readiness.png" alt="서비스 재시작 미리보기와 응답 확인 명령"></td>
+    <td><img src="docs/screenshots/readme/service-failure.png" alt="실패 판정, 종료 코드와 작업 이후 로그"></td>
+  </tr>
+</table>
+
+주요 기능
+--------
+
+| 영역 | 기능 | 엔진 | 상태 |
+| --- | --- | --- | --- |
+| 대시보드 | 교대 점검, CPU·RAM·Swap·디스크·네트워크, 실시간 추이, 인수인계 저장 | /proc · psutil 계열 조회 | 구현 |
+| 서비스 | 상태 집계·검색, 시작·중지·재시작·다시 읽기·자동 시작, 응답 준비 확인, 실패 원인 로그 | systemd · journalctl | VM 검증 |
+| 사용자·그룹 | 생성·삭제·기본 그룹, 잠금·해제, 다음 로그인 때 변경하는 비밀번호 재설정, 그룹 소속 | getent · useradd · usermod · chpasswd | VM 검증 |
+| 네트워크 | 주소·라우트·포트, NetworkManager 고정 IPv4·DHCP 전환, 체크포인트 자동 복구 | ip · nmcli · ss | VM 검증 |
+| 방화벽 | UFW 허용·차단, 규칙 백업과 3분 복구, nftables·iptables 조회 | ufw · systemd 타이머 | VM 검증 |
+| 침해 대응 SOC | SSH 인증 실패 집계, 사건 조사·종결, IP 차단 절차 | journalctl · ufw | 구현 |
+| 프로세스·포트 | 정렬·필터, 본인 소유 프로세스 종료 요청 | ps · ss | 구현 |
+| 패키지·예약 | 운영 도구 설치·제거, 개별 업데이트, 목록 갱신·다운로드·재부팅 1회·반복 예약 | apt · dpkg · systemd-run · 타이머 | VM 검증 |
+| 스토리지 | 블록 장치·마운트, UDisks 읽기 전용 연결·해제 | lsblk · udisksctl | VM 검증 |
+| 파일 | 홈 탐색기, 편집·권한·소유권, 암호화(AES-256-GCM·GPG)·압축·백업·무결성 | Python · gpg | 구현 |
+| 운영 기록 | 감사 기록, 실행 기록(CLI 대조), Journal 필터 | SQLite · journalctl | 구현 |
+| 터미널 화면 | 같은 조회를 Textual TUI로 제공 | Textual | 구현 |
+
+아키텍처
+--------
+
+```mermaid
+flowchart LR
+    U["사용자"] --> W["웹 콘솔<br/>Flask · Jinja · 공통 디자인 토큰"]
+    U --> T["터미널 화면<br/>Textual TUI"]
+    W -->|"세션 · CSRF · 루프백"| C["core/<br/>공통 조회 · 작업 정의 · 위험 수준"]
+    T --> C
+    C -->|argv 조회| OS["Ubuntu<br/>systemd · NetworkManager · UFW · UDisks"]
+    C -->|"PolicyKit 승인"| H["root 권한 도구<br/>/usr/local/libexec/lac/control"]
+    H --> OS
+    C --> A[("감사 DB<br/>SQLite")]
+```
+
+- 라우트는 시스템 명령을 직접 호출하지 않고 `core/`의 공통 작업 정의만 사용합니다. 명령은 셸 없이 argv로 실행합니다.
+- 권한 도구는 허용된 작업과 인수를 다시 검사하며 UID·GID 범위, 콘솔 계정, 관리자 그룹을 보호합니다.
+- 비밀번호는 표준 입력으로만 전달하고 감사 기록·세션·실행 기록에 남기지 않습니다.
+
+화면 갤러리
+----------
+
+### 서비스와 프로세스
+
+<table>
+  <tr><th>서비스</th><th>프로세스·포트</th></tr>
+  <tr>
+    <td><img src="docs/screenshots/readme/services.png" alt="systemd 서비스 집계, 목록과 상세"></td>
+    <td><img src="docs/screenshots/readme/processes.png" alt="수신 포트와 프로세스 목록"></td>
+  </tr>
+  <tr><th>프로세스 종료 요청 · 변경 확인</th><th>대시보드 다크 테마</th></tr>
+  <tr>
+    <td><img src="docs/screenshots/readme/term.png" alt="프로세스 종료 요청 미리보기와 CLI 실행 기록"></td>
+    <td><img src="docs/screenshots/readme/dashboard-dark.png" alt="다크 테마 대시보드"></td>
+  </tr>
+</table>
+
+### 계정과 보안
+
+<table>
+  <tr><th>사용자</th><th>비밀번호 재설정</th></tr>
+  <tr>
+    <td><img src="docs/screenshots/readme/accounts.png" alt="사용자 선택과 그룹 소속"></td>
+    <td><img src="docs/screenshots/readme/password-form.png" alt="다음 로그인 때 변경을 요구하는 비밀번호 재설정"></td>
+  </tr>
+  <tr><th>방화벽</th><th>침해 대응 SOC</th></tr>
+  <tr>
+    <td><img src="docs/screenshots/readme/firewall.png" alt="방화벽 정책 조회와 규칙 작성 단계"></td>
+    <td><img src="docs/screenshots/readme/soc.png" alt="SSH 인증 실패 사건 집계와 조사 도구"></td>
+  </tr>
+</table>
+
+### 파일과 시스템 설정
+
+<table>
+  <tr><th>파일 탐색기</th><th>암호화 · 무결성 검사</th></tr>
+  <tr>
+    <td><img src="docs/screenshots/readme/files.png" alt="홈 폴더 트리, 파일 목록과 항목 상세"></td>
+    <td><img src="docs/screenshots/readme/tools-protection.png" alt="AES·GPG 암호화와 SHA-256 비교"></td>
+  </tr>
+  <tr><th>시스템 설정</th><th>정해진 작업 · 매일/매주 반복 예약</th></tr>
+  <tr>
+    <td><img src="docs/screenshots/readme/manage.png" alt="전원 관리, 예약 작업, 작업 선택"></td>
+    <td><img src="docs/screenshots/readme/job-repeat.png" alt="패키지 목록 갱신 매주 반복 예약 미리보기"></td>
+  </tr>
+</table>
+
+<table>
+  <tr><th>감사 기록</th></tr>
+  <tr><td><img src="docs/screenshots/readme/audit.png" alt="관리 요청 이력과 결과"></td></tr>
+</table>
+
+화면은 `python -m tests.check_console_browser`가 임시 감사 DB와 시험용 계정·서비스·파일 데이터로 촬영했습니다(1440×900, 실제 적용 차단). 실제 IP·Journal·디스크 구성이 드러나는 네트워크·로그·스토리지 화면은 싣지 않았습니다.
+
+검증 기록
+--------
+
+| 날짜 | 범위 | 결과 |
+| --- | --- | --- |
+| 2026-12-22 | 격리 VM 설치 갱신, 1분 후 재부팅 예약의 실제 실행(부팅 ID 변경) | 통과 |
+| 2026-12-22 | 공통 디자인 현대화, 4개 해상도 × 두 테마 | Playwright 통과·육안 검토 |
+| 2026-12-22 | 비밀번호 재설정과 정해진 작업 1회·반복 예약 | VM 권한 도구 확인 |
+| 2026-12-22 | 서비스 실행 상태와 응답 준비 분리, 시작 직후 종료 판정과 원인 로그 | VM 코어 실측 |
+| 2026-12-22 | 격리 VM 네트워크 단절 자동 복구, ext4 읽기 전용 마운트 | 통과 |
+| 2026-12-21 | 관리자 작업 16종 권한 검사·실행 후 검증, 격리 VM 실행기 | 통과 |
+
+[전체 검증 기록](VERIFICATION.md) · [현재 범위](PROJECT_STATUS.md) · [요구사항](docs/REQUIREMENTS.md)
+
+개발 진행도와 로드맵
+------------------
+
+| 단계 | 내용 | 상태 |
+| --- | --- | --- |
+| 1 | 조회 콘솔(웹·TUI), 감사 기록 | 완료 |
+| 2 | 관리자 작업 16종, 파일 보호·백업, SOC | 완료 |
+| 3 | 네트워크·방화벽 자동 복구, 서비스 응답 확인, 정해진 작업 예약 | 격리 VM 검증 |
+| 남은 검증 | 데스크톱 PolicyKit 창 승인 흐름, 실제 DHCP 임대, 물리 디스크, 개별 업데이트 실행 | 진행 예정 |
+| 다음 | LAC 기반 터미널 제품 TAC(SSH 원격 접속·SFTP 전송) | 계획 |
+
+빠른 시작
+--------
+
+### 1. 격리 VM에서 먼저
+
+```bash
+./scripts/lac-lab
+```
+
+최초 실행 때 VM 관리자 암호와 LAC 로그인 암호를 따로 정합니다. 준비 완료 안내가 나오면 시험 콘솔을 엽니다.
+
+### 2. Ubuntu 호스트
+
+```bash
+./install.sh
+.venv/bin/python -m web.setup
+./run.sh
+```
+
+브라우저에서 `http://127.0.0.1:8000/`을 엽니다. 미리보기만 쓰려면 `LAC_ENABLE_ADMIN=0 LAC_ENABLE_FIREWALL=0 ./run.sh`.
+
+### 3. 검증
+
+```bash
+python3 -m unittest discover -v
+python -m tests.check_console_browser
+```
+
+상세 안내
+========
 
 ## 클라우드 보안 프로젝트와 개인 LLM Wiki
 
