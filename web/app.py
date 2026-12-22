@@ -19,7 +19,7 @@ from core import activity, audit, auth, files, file_tools, firewall, handover, m
 from core.modules import GUIDE, MODULES
 from core import system
 from core import process_control, basic_controls as controls
-from core.system import service_boot_states, JOURNAL_WINDOWS, PRIORITIES, ReadError, journal, run_result
+from core.system import service_boot_state, JOURNAL_WINDOWS, PRIORITIES, ReadError, journal, run_result
 from web.settings import port, require_unprivileged, state_directory
 from web.learning import CATEGORIES, LABS, LESSONS, LESSON_COMMANDS, WORK_RECORD
 
@@ -235,6 +235,16 @@ def create_app(config=None):
             abort(400)
         return jsonify(state=result.state, message=result.message, lines=[row[0] for row in result.rows[-8:]])
 
+    @app.get("/services/boot")
+    def service_boot():
+        try:
+            value = service_boot_state(request.args.get("unit", ""))
+        except ValueError:
+            abort(400)
+        except ReadError:
+            return jsonify(state="error", value="", message="부팅 설정을 조회할 수 없습니다.")
+        return jsonify(state="ok", value=value or "알 수 없음")
+
     @app.get("/learn")
     def learning_mode():
         return render_template("learning.html", module="learn")
@@ -386,8 +396,7 @@ def create_app(config=None):
                 if state in counts:
                     counts[state] += 1
                 units.append((name, load, active, sub, description[0] if description else "", state))
-            return render_template("services.html", module=module, source=services, units=units, counts=counts,
-                                   boot_states=service_boot_states())
+            return render_template("services.html", module=module, source=services, units=units, counts=counts)
         if module == "firewall":
             return render_firewall()
         if module == "audit":

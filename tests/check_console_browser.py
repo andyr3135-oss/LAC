@@ -425,12 +425,115 @@ def exercise_network_storage(browser, app, output, expect):
         assert not errors, errors
 
 
+def exercise_service_readiness(browser, app, output, expect):
+    """Preview a restart with a readiness port. The apply route stays blocked."""
+    with session(browser, app, "light", *VIEWPORTS[0]) as context:
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(ORIGIN + "/manage?operation=service-restart")
+        page.locator("details[data-drawer-url] > summary").click()
+        drawer = page.locator("#work-drawer")
+        port = drawer.locator("input[name=ready_port]")
+        expect(port).to_have_attribute("type", "number")
+        expect(port).not_to_have_attribute("required", re.compile(".*"))
+        expect(drawer.locator("#ready-port-help")).to_contain_text("최대 10초")
+        drawer.locator("input[name=unit]").fill("worker-health.service")
+        port.fill("0")
+        assert not port.evaluate("element => element.validity.valid")
+        port.fill("18461")
+        drawer.get_by_role("button", name="변경 내용 확인", exact=True).click()
+        form = drawer.locator("form[data-drawer-apply]")
+        expect(form).to_be_visible(timeout=30000)
+        expect(drawer.locator(".change-summary")).to_contain_text("18461")
+        expect(drawer.locator(".notice").last).to_contain_text("127.0.0.1:18461")
+        drawer.get_by_text("실행할 명령과 확인 방법", exact=True).click()
+        expect(drawer.locator(".selection-search code").nth(1)).to_contain_text("/dev/tcp/127.0.0.1/18461")
+        for theme in ("light", "dark"):
+            page.emulate_media(color_scheme=theme)
+            expect(page.locator("html")).to_have_attribute("data-theme", theme)
+            for width, height in VIEWPORTS:
+                page.set_viewport_size({"width": width, "height": height})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                expect(form.locator("[name=confirm]")).not_to_be_checked()
+                page.screenshot(path=output / f"service-readiness-{theme}-{width}x{height}.png", animations="disabled")
+        page.goto(ORIGIN + "/manage?operation=service-restart")
+        page.locator("details[data-drawer-url] > summary").click()
+        drawer.locator("input[name=unit]").fill("worker-health.service")
+        for theme in ("light", "dark"):
+            page.emulate_media(color_scheme=theme)
+            page.set_viewport_size({"width": 1200, "height": 700})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.screenshot(path=output / f"service-readiness-form-{theme}-1200x700.png", animations="disabled")
+        seed_readiness_audit(app.config["AUDIT_DB"])
+        page.goto(ORIGIN + "/audit")
+        details = page.locator(".readiness-checks")
+        expect(details).to_have_count(3)
+        for summary in page.locator("summary", has_text="실행 상세").all():
+            summary.click()
+        expect(details.nth(0)).to_contain_text("수락 없음")
+        expect(details.nth(1)).to_contain_text("확인 안 함")
+        expect(details.nth(2)).to_contain_text("연결 수락")
+        expect(page.locator(".execution-event", has_text="연결 확인").first).to_be_visible()
+        for theme in ("light", "dark"):
+            page.emulate_media(color_scheme=theme)
+            for width, height in ((1920, 1080), (1200, 700)):
+                page.set_viewport_size({"width": width, "height": height})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.screenshot(path=output / f"service-readiness-audit-{theme}-{width}x{height}.png", animations="disabled")
+
+        # Hold the apply request to inspect the waiting message, then let the blocked request finish.
+        page.goto(ORIGIN + "/manage?operation=service-restart")
+        page.locator("details[data-drawer-url] > summary").click()
+        drawer.locator("input[name=unit]").fill("worker-health.service")
+        drawer.get_by_role("button", name="변경 내용 확인", exact=True).click()
+        form = drawer.locator("form[data-drawer-apply]")
+        expect(form).to_be_visible(timeout=30000)
+        form.locator("[name=confirm]").check()
+        held = []
+        page.route("**/manage/apply", lambda route: held.append(route))
+        form.locator("button").click()
+        page.locator("#confirm-dialog").get_by_role("button", name="적용 요청").click()
+        status = drawer.locator(".drawer-status")
+        expect(status).to_contain_text("관리자 승인과 실행 결과 확인을 기다리는 중")
+        expect(status.locator(".drawer-elapsed")).to_have_text(re.compile(r"[1-9]\d*초 경과"), timeout=4000)
+        page.set_viewport_size({"width": 1200, "height": 700})
+        page.screenshot(path=output / "service-readiness-waiting-dark-1200x700.png", animations="disabled")
+        held[0].fulfill(status=403, body="")
+        page.unroute("**/manage/apply")
+        expect(status).to_be_hidden(timeout=10000)
+        expect(drawer.locator(".notice.error")).to_contain_text("권한이 없거나 실제 적용이 비활성화")
+        assert not errors, errors
+
+
+def seed_readiness_audit(database):
+    from core import audit
+    unit = "worker-health.service"
+    for readiness, outcome in (
+        ({"checked": True, "port": 18461, "accepted": True, "attempts": 5, "refused": 4, "other_errors": 0, "ms": 811, "timeout_s": 10.0},
+         "실제 변경 완료 · 서비스 상태 active · 127.0.0.1:18461 연결 수락 · 0.8초 · 거부 4회"),
+        ({"checked": False}, "실제 변경 완료 · 서비스 상태 active · 요청 응답 준비는 확인하지 않음"),
+        ({"checked": True, "port": 18462, "accepted": False, "attempts": 51, "refused": 51, "other_errors": 0, "ms": 10144, "timeout_s": 10.0},
+         "결과 미확인 · 서비스 상태 active, 127.0.0.1:18462 10초 안에 연결 수락 없음 · 거부 51회"),
+    ):
+        entry = audit.record(database, f"/usr/bin/systemctl restart {unit}")
+        events = [{"kind": "command", "label": f"/usr/bin/systemctl show --property=ActiveState --value {unit}", "state": "ok", "ms": 12, "returncode": 0}]
+        if readiness["checked"]:
+            events.append({"kind": "socket", "label": f"connect() · 127.0.0.1:{readiness['port']}",
+                           "state": "ok" if readiness["accepted"] else "error", "ms": readiness["ms"]})
+        audit.finish_apply(database, entry, outcome, {
+            "events": events, "ms": 900, "action": "service-restart",
+            "verification": {"output": outcome.split(" · ", 1)[1], "returncode": 0,
+                             "verified": readiness.get("accepted", True), "readiness": readiness}})
+
+
 def main():
     from playwright.sync_api import expect, sync_playwright
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("/tmp/lac-browser-check"))
     parser.add_argument("--network-storage", action="store_true", help="네트워크와 스토리지 미리보기만 검사")
+    parser.add_argument("--service-readiness", action="store_true", help="서비스 응답 확인 미리보기만 검사")
     args = parser.parse_args()
     output = args.output
     output.mkdir(parents=True, exist_ok=True)
@@ -451,16 +554,20 @@ def main():
             with (patch.object(files.pwd, "getpwuid", return_value=SimpleNamespace(pw_dir=str(home))),
                   patch("core.process_control.target", return_value=(123, 1, 2, 3, "lac-sample")),
                   patch.dict(MODULES, modules), patch.object(soc, "scan", return_value=(0, 0)),
-                  patch("web.app.service_boot_states", return_value={"worker-health.service": "disabled"}),
+                  patch("web.app.service_boot_state", side_effect=lambda unit: {"worker-health.service": "disabled"}.get(unit, "enabled")),
                   patch("core.basic_controls.current_helper", return_value=True),
                   patch("core.handover.system.services", modules["services"][2])):
                 if args.network_storage:
                     exercise_network_storage(browser, app, output, expect)
                     return
+                if args.service_readiness:
+                    exercise_service_readiness(browser, app, output, expect)
+                    return
                 capture(browser, app, output, expect)
                 exercise(browser, app, output, expect)
                 exercise_handover(browser, app, output, expect)
                 exercise_enterprise(browser, app, output, expect)
+                exercise_service_readiness(browser, app, output, expect)
         finally:
             browser.close()
 

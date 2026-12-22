@@ -4,9 +4,11 @@ import os
 import pwd
 import re
 import shlex
+import socket
 import stat
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic, sleep
 from uuid import UUID
 
 from core import files, process_control, basic_controls
@@ -17,6 +19,11 @@ from core.system import ACCOUNT_COLUMNS, ReadError, accounts, groups, run, run_r
 
 NMCLI = "/usr/bin/nmcli"
 SYSTEMCTL = "/usr/bin/systemctl"
+# systemd reports Type=simple/exec units as active once the program starts, before it accepts requests.
+READY_ACTIONS = ("service-start", "service-restart")
+READY_HOST = "127.0.0.1"
+READY_TIMEOUT = 10.0
+READY_INTERVAL = 0.2
 
 FIELDS = {
     **basic_controls.FIELDS,
@@ -28,6 +35,7 @@ FIELDS = {
     "address": ("IPv4 주소 / 프리픽스", "192.0.2.10/24"),
     "gateway": ("게이트웨이 (선택)", "192.0.2.1"),
     "unit": ("서비스 이름", "ssh.service"),
+    "ready_port": ("응답 확인 포트 (선택)", "예: 8080"),
     "path": ("홈 디렉터리 기준 상대 경로", "문서/example.txt"),
     "new_name": ("새 이름", "example.txt"),
     "mode": ("권한 (8진수 3자리)", "640"),
@@ -54,9 +62,9 @@ ACTIONS = {
     "service-enable": ("부팅 시 자동 시작 설정", ADMIN_FIELDS["service-enable"]),
     "service-disable": ("부팅 시 자동 시작 해제", ADMIN_FIELDS["service-disable"]),
     "service-reload": ("서비스 설정 다시 읽기", ADMIN_FIELDS["service-reload"]),
-    "service-start": ("서비스 시작", ADMIN_FIELDS["service-start"]),
+    "service-start": ("서비스 시작", ADMIN_FIELDS["service-start"] + ("ready_port",)),
     "service-stop": ("서비스 중지", ADMIN_FIELDS["service-stop"]),
-    "service-restart": ("서비스 재시작", ADMIN_FIELDS["service-restart"]),
+    "service-restart": ("서비스 재시작", ADMIN_FIELDS["service-restart"] + ("ready_port",)),
     "package-install": ("패키지 설치", ADMIN_FIELDS["package-install"]),
     "package-remove": ("패키지 제거", ADMIN_FIELDS["package-remove"]),
 }
@@ -81,6 +89,7 @@ class Plan:
     note: str = ""
     target_identity: tuple | None = None
     helper: tuple = ()
+    ready_port: int | None = None
 
     @property
     def command(self):
@@ -88,7 +97,12 @@ class Plan:
 
     @property
     def verification(self):
-        return shlex.join(self.verify)
+        text = shlex.join(self.verify)
+        if self.ready_port is not None:
+            # Same check as wait_for_port(): repeat a TCP connect until it is accepted or the time runs out.
+            text += (f"\ntimeout {READY_TIMEOUT:g} bash -c 'until : </dev/tcp/{READY_HOST}/{self.ready_port}; "
+                     f"do sleep {READY_INTERVAL:g}; done'")
+        return text
 
     @property
     def requires_admin(self):
@@ -260,6 +274,45 @@ def plan(action, values):
     raise ValueError("지원하지 않는 관리 작업입니다.")
 
 
+def ready_port(raw):
+    if not raw:
+        return None
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", raw, re.ASCII) or int(raw) > 65535:
+        raise ValueError("응답 확인 포트는 1~65535 사이 숫자로 입력하거나 비워 두세요.")
+    return int(raw)
+
+
+def probe_port(port, timeout=1.0):
+    """Return accepted, refused or other for one loopback TCP connection attempt."""
+    try:
+        with socket.create_connection((READY_HOST, port), timeout=timeout):
+            return "accepted"
+    except ConnectionRefusedError:
+        return "refused"
+    except OSError:
+        return "other"
+
+
+def wait_for_port(port, timeout=None, interval=None):
+    """Poll a loopback TCP port; acceptance shows a listener exists, not which process owns it."""
+    timeout = READY_TIMEOUT if timeout is None else timeout
+    interval = READY_INTERVAL if interval is None else interval
+    start = monotonic()
+    counts = {"accepted": 0, "refused": 0, "other": 0}
+    with observe("socket", f"connect() · {READY_HOST}:{port}") as event:
+        while True:
+            reply = probe_port(port)
+            counts[reply] += 1
+            if reply == "accepted" or monotonic() - start >= timeout:
+                break
+            sleep(interval)
+        if event is not None and reply != "accepted":
+            event["state"] = "error"
+    return {"port": port, "accepted": reply == "accepted", "attempts": sum(counts.values()),
+            "refused": counts["refused"], "other_errors": counts["other"],
+            "ms": round((monotonic() - start) * 1000), "timeout_s": timeout}
+
+
 def admin_plan(action, values):
     operands = tuple(values.get(field, "") for field in ADMIN_FIELDS[action])
     args = admin_command(action, operands)
@@ -267,6 +320,18 @@ def admin_plan(action, values):
     helper = (action, *operands, *map(str, identity))
     name = operands[0]
     note = ""
+    port = None
+    if action in READY_ACTIONS:
+        port = ready_port(values.get("ready_port", ""))
+        if port is None:
+            note = "systemd 실행 상태만 확인합니다. 요청을 받을 준비가 됐는지는 확인하지 않습니다. 확인하려면 서비스가 수신하는 루프백 포트를 입력하세요."
+        else:
+            current = run(SYSTEMCTL, "show", "--property=ActiveState", "--value", name).strip()
+            if current != "active" and probe_port(port, timeout=0.5) == "accepted":
+                raise ValueError(f"서비스가 {current or '알 수 없음'} 상태인데 {READY_HOST}:{port}가 이미 연결을 받고 있습니다. "
+                                 "다른 프로세스의 응답과 구분할 수 없으니 포트를 확인하세요.")
+            note = (f"systemd가 active로 바뀐 뒤 {READY_HOST}:{port} TCP 연결을 최대 {READY_TIMEOUT:g}초 확인합니다. "
+                    "연결 수락은 수신 중인 프로세스가 있다는 뜻이며 HTTP 응답 내용이나 포트 소유 서비스는 확인하지 않습니다.")
     if action in MODULE_ACTIONS["services"]:
         prop = "ActiveState"
         if action in ("service-enable", "service-disable"):
@@ -292,7 +357,7 @@ def admin_plan(action, values):
             "user-delete": "계정을 제거합니다. 홈 디렉터리와 파일은 보존합니다.",
             "group-delete": "다른 사용자의 기본 그룹인 경우 Linux에서 제거를 거부합니다.",
         }.get(action, "")
-    return Plan(args, verify, note, identity or None, helper)
+    return Plan(args, verify, note, identity or None, helper, port)
 
 
 def execute(prepared, values):
@@ -362,11 +427,28 @@ def verify_service(prepared):
     expected = {"stop": "inactive", "enable": "enabled", "disable": "disabled"}.get(prepared.args[1], "active")
     try:
         result = run_result(*prepared.verify)
-        state = result.output.strip()
-        verification = {"output": state, "returncode": result.returncode, "verified": state == expected}
-        outcome = (f"실제 변경 완료 · 서비스 상태 {state}" if state == expected
-                   else f"결과 미확인 · 기대 상태 {expected}, 관측 상태 {state or '알 수 없음'}")
     except ReadError as exc:
         verification = {"output": str(exc), "returncode": exc.returncode, "verified": False}
-        outcome = "결과 미확인 · 서비스 상태를 조회할 수 없습니다."
+        return "결과 미확인 · 서비스 상태를 조회할 수 없습니다.", verification
+    state = result.output.strip()
+    verification = {"output": state, "returncode": result.returncode, "verified": state == expected}
+    if state != expected:
+        return f"결과 미확인 · 기대 상태 {expected}, 관측 상태 {state or '알 수 없음'}", verification
+    if prepared.helper[0] not in READY_ACTIONS:
+        return f"실제 변경 완료 · 서비스 상태 {state}", verification
+    if prepared.ready_port is None:
+        verification["readiness"] = {"checked": False}
+        return f"실제 변경 완료 · 서비스 상태 {state} · 요청 응답 준비는 확인하지 않음", verification
+    ready = wait_for_port(prepared.ready_port)
+    address = f"{READY_HOST}:{ready['port']}"
+    refused = f"거부 {ready['refused']}회" + (f", 기타 오류 {ready['other_errors']}회" if ready["other_errors"] else "")
+    verification["readiness"] = dict(ready, checked=True)
+    verification["verified"] = ready["accepted"]
+    if ready["accepted"]:
+        summary = f"{address} 연결 수락 · {ready['ms'] / 1000:.1f}초 · {refused}"
+        outcome = f"실제 변경 완료 · 서비스 상태 {state} · {summary}"
+    else:
+        summary = f"{address} {ready['timeout_s']:g}초 안에 연결 수락 없음 · {refused}"
+        outcome = f"결과 미확인 · 서비스 상태 {state}, {summary}"
+    verification["output"] = f"{state} · {summary}"
     return outcome, verification

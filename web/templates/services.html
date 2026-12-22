@@ -9,7 +9,7 @@
 {% if source.state not in ('ok', 'empty') %}
 {{ ui.state_notice(source.message, source.state) }}
 {% else %}
-<div class="service-workspace" data-services data-log-url="{{ url_for('service_log') }}" data-manage-url="{{ url_for('manage') }}" data-journal-url="{{ url_for('page', module='logs') }}">
+<div class="service-workspace" data-services data-log-url="{{ url_for('service_log') }}" data-boot-url="{{ url_for('service_boot') }}" data-manage-url="{{ url_for('manage') }}" data-journal-url="{{ url_for('page', module='logs') }}">
   <section class="summary-strip surface" aria-label="서비스 상태 요약">
     {% for key, title, icon in [('all', '전체 서비스', 'services'), ('running', '실행 중', 'play'), ('inactive', '비활성', 'stop'), ('failed', '실패', 'firewall')] %}
     <button type="button" class="summary-stat" data-service-filter="{{ key }}" aria-pressed="{{ 'true' if key == 'all' else 'false' }}">
@@ -30,7 +30,7 @@
           <thead><tr>{{ enterprise.sort_heading('서비스', 'name', initial=true) }}{{ enterprise.sort_heading('상태', 'active') }}{{ enterprise.sort_heading('세부 상태', 'sub') }}{{ enterprise.sort_heading('로드', 'load') }}</tr></thead>
           <tbody data-service-rows>
           {% for name, load, active, sub, description, state in units %}
-            <tr data-service-item data-boot="{{ boot_states.get(name, '조회 불가') }}" data-state="{{ state }}" data-name="{{ name }}" data-description="{{ description }}" data-load="{{ load }}" data-active="{{ active }}" data-sub="{{ sub }}">
+            <tr data-service-item data-state="{{ state }}" data-name="{{ name }}" data-description="{{ description }}" data-load="{{ load }}" data-active="{{ active }}" data-sub="{{ sub }}">
               <td><button class="service-row-button" type="button" data-service-select aria-pressed="false">
                 <span class="row-glyph">{{ enterprise.icon('services') }}</span>
                 <span class="row-identity"><strong title="{{ name }}">{{ name }}</strong><small title="{{ description }}">{{ description or '—' }}</small></span>

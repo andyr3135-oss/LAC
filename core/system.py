@@ -349,12 +349,14 @@ def processes():
             table("수신 포트와 서비스", ("로컬 주소:포트", "프로토콜", "상태", "PID", "프로세스", "서비스"), socket_owners)]
 
 
-def service_boot_states():
-    try:
-        output = run("systemctl", "list-unit-files", "--type=service", "--no-pager", "--no-legend", "--full")
-    except ReadError:
-        return {}
-    return {fields[0]: fields[1] for line in output.splitlines() if len(fields := line.split()) >= 2}
+SERVICE_UNIT = r"[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,119}\.service"
+
+
+def service_boot_state(unit):
+    """Read one unit's boot setting. Listing every unit file took about a second per page view."""
+    if not re.fullmatch(SERVICE_UNIT, unit):
+        raise ValueError("서비스 이름을 name.service 형식으로 입력하세요.")
+    return run("systemctl", "show", "--property=UnitFileState", "--value", "--", unit).strip()
 
 
 def services():
@@ -375,7 +377,7 @@ def journal(unit="", priority="", keyword="", window="", boot="", kernel=False):
         raise ValueError("조회할 부팅 범위를 선택하세요.")
     if kernel and unit:
         raise ValueError("커널 로그를 조회하려면 서비스 이름을 비우세요.")
-    if unit and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,119}\.service", unit):
+    if unit and not re.fullmatch(SERVICE_UNIT, unit):
         raise ValueError("서비스 이름을 name.service 형식으로 입력하세요.")
     if priority and priority not in PRIORITIES:
         raise ValueError("목록에서 심각도를 선택하세요.")

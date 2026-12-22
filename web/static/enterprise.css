@@ -131,7 +131,7 @@ input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; a
 .view-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
 .view-heading p { margin-top: 5px; font-size: 13px; color: var(--muted); }
 .surface, .notice { box-shadow: var(--shadow); min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
-.notice { color: var(--muted); padding: 12px 16px; margin-bottom: 16px; overflow-wrap: anywhere; }
+.notice { color: var(--muted); padding: 12px 16px; margin-bottom: 16px; word-break: keep-all; overflow-wrap: anywhere; }
 .notice strong { display: block; margin-bottom: 4px; color: var(--text); }
 .notice.error { border-left: 3px solid var(--danger); }
 .notice.success { border-left: 3px solid var(--success); }
@@ -191,6 +191,9 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .state-pill[data-tone=active] { color: var(--success); }
 .state-pill[data-tone=failed] { color: var(--danger-text); }
 .state-pill[data-tone=activating], .state-pill[data-tone=deactivating] { color: var(--warning); }
+.readiness-checks { margin-top: 8px; }
+.readiness-checks dd { word-break: keep-all; overflow-wrap: anywhere; }
+.readiness-checks .state-pill { font-family: inherit; font-size: 13px; font-weight: 600; margin-right: 4px; }
 
 .inspector-scroll { min-height: 0; overflow: auto; }
 .inspector-identity { display: flex; gap: 12px; align-items: flex-start; padding: 16px; }
@@ -281,7 +284,8 @@ dialog::backdrop { background: rgb(4 4 8 / .60); }
 .work-drawer { position: fixed; inset: 0 0 0 auto; width: min(504px, 100vw); max-width: none; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; border-width: 0 0 0 1px; }
 .work-drawer[open] { display: flex; flex-direction: column; }
 .drawer-scroll { padding: 16px; overflow: auto; }
-.drawer-status { color: var(--muted); padding: 8px 0; }
+.drawer-status { color: var(--muted); padding: 8px 0; word-break: keep-all; overflow-wrap: anywhere; }
+.drawer-elapsed { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .drawer-content .panel, .drawer-content .cli-panel { margin-bottom: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
 .drawer-content .panel h2, .drawer-content .panel p, .drawer-content .panel summary, .drawer-content .panel .change-summary { margin-bottom: 8px; overflow-wrap: anywhere; }
 .drawer-content summary, .copy-command { color: var(--accent-text); }
@@ -289,6 +293,7 @@ dialog::backdrop { background: rgb(4 4 8 / .60); }
 .change-summary dt { color: var(--muted); }
 .change-form, .live-controls { display: grid; gap: 12px; }
 .change-form label { display: grid; gap: 4px; }
+.change-form .field-help { color: var(--muted); font-size: 14px; font-weight: 450; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
 .change-form button, .live-controls button { justify-self: start; }
 .permission-editor { display: grid; gap: 8px; }
 .permission-editor fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 0; }

@@ -27,6 +27,20 @@
     status.hidden = !message;
   }
 
+  // Approval and post-change checks can take several seconds; show what is being awaited.
+  function showWaiting() {
+    const started = Date.now();
+    status.textContent = "관리자 승인과 실행 결과 확인을 기다리는 중입니다. 인증 창이나 LAC를 실행한 터미널을 확인하세요. ";
+    const elapsed = document.createElement("span");
+    elapsed.className = "drawer-elapsed";
+    elapsed.setAttribute("aria-hidden", "true");
+    status.append(elapsed);
+    status.hidden = false;
+    const tick = () => { elapsed.textContent = `${Math.floor((Date.now() - started) / 1000)}초 경과`; };
+    tick();
+    return window.setInterval(tick, 1000);
+  }
+
   function setContent(label, element) {
     title.textContent = label;
     content.replaceChildren(...(element ? [element] : []));
@@ -64,7 +78,9 @@
     if (body) posting = true;
     content.setAttribute("aria-busy", "true");
     content.inert = true;
-    showStatus(body ? "요청을 처리하는 중입니다." : "내용을 불러오는 중입니다.");
+    let waiting;
+    if (applying) waiting = showWaiting();
+    else showStatus(body ? "요청을 처리하는 중입니다." : "내용을 불러오는 중입니다.");
     const controller = body ? null : new AbortController();
     const timeout = controller && window.setTimeout(() => controller.abort(), 8000);
     try {
@@ -107,6 +123,7 @@
       }
     } finally {
       if (timeout) window.clearTimeout(timeout);
+      if (waiting) window.clearInterval(waiting);
       request.waiting = false;
       if (body) posting = false;
       if (active === request && drawer.open) {

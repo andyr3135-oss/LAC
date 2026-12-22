@@ -140,8 +140,9 @@
           {% for key, label in identity_options[field]|sort(attribute=0) %}<option value="{{ key }}"{% if values.get(field) == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
         {% else %}
-        <input {% if field == 'delay' %}type="number" min="1" max="1440"{% elif field == 'path' and action == 'file-edit' and values.get('revision') %}readonly{% endif %} name="{{ field }}" value="{{ values.get(field, '') }}" placeholder="{{ field_labels[field][1] }}"
-          maxlength="{{ {'path': 240, 'unit': 128, 'new_name': 240}.get(field, 32) }}" {% if field != "gateway" %}required{% endif %}>
+        <input {% if field == 'delay' %}type="number" min="1" max="1440"{% elif field == 'ready_port' %}type="number" min="1" max="65535" inputmode="numeric" aria-describedby="ready-port-help"{% elif field == 'path' and action == 'file-edit' and values.get('revision') %}readonly{% endif %} name="{{ field }}" value="{{ values.get(field, '') }}" placeholder="{{ field_labels[field][1] }}"
+          maxlength="{{ {'path': 240, 'unit': 128, 'new_name': 240}.get(field, 32) }}" {% if field not in ("gateway", "ready_port") %}required{% endif %}>
+        {% if field == 'ready_port' %}<small id="ready-port-help" class="field-help">입력하면 active 확인 뒤 127.0.0.1의 이 포트가 연결을 받을 때까지 최대 10초 확인합니다. 비워 두면 systemd 상태만 확인합니다.</small>{% endif %}
         {% endif %}
       {% endif %}
       </label>

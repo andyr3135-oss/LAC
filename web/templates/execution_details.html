@@ -2,12 +2,23 @@
   <p>{{ detail.action }} · {{ detail.ms }} ms</p>
   {% for event in detail.events %}
   <div class="execution-event" data-state="{{ event.state }}">
-    <span>{{ "내부 API" if event.kind == "source" else "실행 명령" }} · {{ cli_states.get(event.state, event.state) }} · {{ event.ms }} ms{% if event.returncode is defined and event.returncode is not none %} · 종료 코드 {{ event.returncode }}{% endif %}</span>
+    <span>{{ {"source": "내부 API", "socket": "연결 확인"}.get(event.kind, "실행 명령") }} · {{ cli_states.get(event.state, event.state) }} · {{ event.ms }} ms{% if event.returncode is defined and event.returncode is not none %} · 종료 코드 {{ event.returncode }}{% endif %}</span>
     <pre><code>{{ event.label }}</code></pre>
   </div>
   {% endfor %}
   {% if detail.verification %}
   <p class="verification-result" data-verified="{{ 'yes' if detail.verification.verified else 'no' }}">{{ "검증 일치" if detail.verification.verified else "검증 결과 미확인" }}{% if detail.verification.returncode is not none %} · 종료 코드 {{ detail.verification.returncode }}{% endif %}</p>
   <pre><code>{{ detail.verification.output }}</code></pre>
+  {% set ready = detail.verification.readiness %}
+  {% if ready %}
+  <dl class="change-summary readiness-checks" aria-label="실행 상태와 응답 준비">
+    <div><dt>systemd 상태</dt><dd><span class="state-pill" data-tone="active">active</span></dd></div>
+    <div><dt>응답 준비</dt><dd>
+      {% if not ready.checked %}<span class="state-pill">확인 안 함</span> 포트를 입력하지 않았습니다.
+      {% elif ready.accepted %}<span class="state-pill" data-tone="active">연결 수락</span> 127.0.0.1:{{ ready.port }} · {{ '%.1f'|format(ready.ms / 1000) }}초 · 거부 {{ ready.refused }}회
+      {% else %}<span class="state-pill" data-tone="failed">수락 없음</span> 127.0.0.1:{{ ready.port }} · {{ '%g'|format(ready.timeout_s) }}초 동안 {{ ready.attempts }}회 시도 · 거부 {{ ready.refused }}회{% endif %}
+    </dd></div>
+  </dl>
+  {% endif %}
   {% endif %}
 </div>

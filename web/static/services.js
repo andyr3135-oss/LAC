@@ -19,6 +19,35 @@
   let filter = "all";
   let current;
   let journalRequest;
+  let bootRequest;
+  const bootValue = workspace.querySelector('[data-service-value="boot"]');
+  const bootActions = actions.filter(link => ["service-enable", "service-disable"].includes(link.dataset.serviceAction));
+
+  async function loadBoot(row) {
+    bootRequest?.abort();
+    const request = new AbortController();
+    bootRequest = request;
+    for (const link of bootActions) link.hidden = true;
+    bootValue.textContent = "조회 중";
+    bootValue.dataset.state = "loading";
+    const url = new URL(workspace.dataset.bootUrl, location.href);
+    url.searchParams.set("unit", row.dataset.name);
+    let value = "조회 불가";
+    try {
+      const response = await fetch(url, { signal: request.signal, mode: "same-origin" });
+      if (!response.ok) throw new Error(response.status);
+      const result = await response.json();
+      if (result.state === "ok") value = result.value;
+    } catch {
+      if (request.signal.aborted) return;
+    }
+    if (request.signal.aborted || current !== row) return;
+    bootValue.textContent = value;
+    bootValue.dataset.state = value === "조회 불가" ? "error" : "ok";
+    for (const link of bootActions) {
+      link.hidden = value !== (link.dataset.serviceAction === "service-enable" ? "disabled" : "enabled");
+    }
+  }
 
   function select(row) {
     if (current === row) return;
@@ -32,6 +61,7 @@
     else selection.searchParams.delete("unit");
     history.replaceState(null, "", selection);
     journalRequest?.abort();
+    bootRequest?.abort();
     logLines.replaceChildren();
     logLines.hidden = true;
     logStatus.hidden = true;
@@ -45,12 +75,11 @@
     row.querySelector("button").setAttribute("aria-pressed", "true");
     for (const element of values) {
       const key = element.dataset.serviceValue;
+      if (key === "boot") continue;
       element.textContent = row.dataset[key] || "—";
       if (key === "active") element.dataset.tone = row.dataset.active;
     }
     for (const link of actions) {
-      if (link.dataset.serviceAction === "service-enable") link.hidden = row.dataset.boot !== "disabled";
-      if (link.dataset.serviceAction === "service-disable") link.hidden = row.dataset.boot !== "enabled";
       const url = new URL(workspace.dataset.manageUrl, location.href);
       url.searchParams.set("operation", link.dataset.serviceAction);
       url.searchParams.set("unit", row.dataset.name);
@@ -61,6 +90,7 @@
       url.searchParams.set("unit", row.dataset.name);
       link.href = url.href;
     }
+    loadBoot(row);
   }
 
   function filterRows() {
