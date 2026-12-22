@@ -58,6 +58,10 @@ def current_helper():
         return False
 
 
+def helper_ready(action):
+    return current_helper() if action in ADMIN_FIELDS or action in GUARDED else installed()
+
+
 def pending():
     try:
         data = json.loads((STATE / "summary").read_text())
@@ -131,11 +135,42 @@ def save_text(path, revision, content):
     return read_text(path)[0] == content
 
 
+def mount_paths(device):
+    return [path for path in device["mountpoints"] or [] if path]
+
+
+def disk_available(device, action):
+    paths = mount_paths(device)
+    if action == "disk-mount":
+        return not paths
+    return action == "disk-unmount" and len(paths) == 1 and paths[0].startswith(("/media/", "/run/media/"))
+
+
 def partitions():
-    data = run("/usr/bin/lsblk", "--json", "--list", "-o", "NAME,TYPE,FSTYPE,MOUNTPOINTS,MAJ:MIN,UUID")
-    return {d["name"]: d for d in json.loads(data)["blockdevices"]
-            if d["type"] == "part" and d["fstype"] in ("ext2", "ext3", "ext4", "vfat", "exfat", "ntfs", "xfs", "btrfs")
-            and re.fullmatch("[a-zA-Z0-9_-]+", d["name"])}
+    """Exclude the entire OS disk, including siblings of an LVM or encrypted root."""
+    data = run("/usr/bin/lsblk", "--json", "--tree", "-o", "NAME,TYPE,FSTYPE,MOUNTPOINTS,MAJ:MIN,UUID")
+
+    def mounts(node):
+        yield from mount_paths(node)
+        for child in node.get("children", []):
+            yield from mounts(child)
+
+    found_root = False
+    available = {}
+    for disk in json.loads(data)["blockdevices"]:
+        paths = set(mounts(disk))
+        if "/" in paths:
+            found_root = True
+        if disk["type"] != "disk" or any(not p.startswith(("/media/", "/run/media/")) for p in paths):
+            continue
+        for part in disk.get("children", []):
+            if (part["type"] == "part" and not part.get("children") and part["uuid"]
+                    and part["fstype"] in ("ext2", "ext3", "ext4", "vfat", "exfat", "ntfs", "xfs", "btrfs")
+                    and re.fullmatch("[a-zA-Z0-9_-]+", part["name"])):
+                available[part["name"]] = part
+    if not found_root:
+        raise ValueError("시스템 디스크를 식별할 수 없어 마운트 작업을 중단했습니다.")
+    return available
 
 
 def plan(action, v):
@@ -183,9 +218,9 @@ def plan(action, v):
         d = partitions().get(name)
         if not d:
             raise ValueError("사용 가능한 파티션을 선택하세요.")
-        mounts = list(filter(None, d["mountpoints"] or []))
+        mounts = mount_paths(d)
         mount = action == "disk-mount"
-        if (mount and mounts) or (not mount and (len(mounts) != 1 or not mounts[0].startswith(("/media/", "/run/media/")))):
+        if not disk_available(d, action):
             raise ValueError("미사용 파티션만 연결하고 미디어 경로의 단일 마운트만 해제할 수 있습니다.")
         args = (UDISKS, "mount" if mount else "unmount", "-b", "/dev/" + name)
         return Plan(args + (("-o", "ro,nosuid,nodev,noexec") if mount else ()),
@@ -231,22 +266,37 @@ def execute(prepared, values):
         if save_text(values["path"], values["revision"], values["content"].replace("\r\n", "\n")):
             return "실제 변경 완료 · 저장한 내용 일치"
     elif prepared.args[0] == UDISKS:
-        run(*prepared.args, timeout=75)
-        disk = partitions().get(values["device"])
+        try:
+            run(*prepared.args, timeout=75)
+        except ReadError as exc:
+            if exc.state in ("timeout", "limit"):
+                return "결과 미확인 · UDisks 응답을 확인하지 못했습니다. 마운트 상태를 다시 조회하세요."
+            if "org.freedesktop.UDisks2.Error.NotAuthorized" in exc.diagnostic:
+                return "실패 · UDisks 승인을 받지 못했습니다. 로그인 세션의 PolicyKit 인증 창을 확인하세요."
+            if "org.freedesktop.UDisks2.Error.DeviceBusy" in exc.diagnostic:
+                return "실패 · 파티션을 사용 중입니다. 열린 파일과 폴더를 닫은 뒤 다시 시도하세요."
+            raise
+        try:
+            disk = partitions().get(values["device"])
+        except (ReadError, ValueError):
+            return "결과 미확인 · 변경 후 파티션 상태를 조회할 수 없습니다."
         if disk and (disk["maj:min"], disk["uuid"]) == prepared.target_identity[:2]:
-            mounted = list(filter(None, disk["mountpoints"] or []))
+            mounted = mount_paths(disk)
             if prepared.args[1] == "unmount" and not mounted:
                 return "실제 변경 완료 · 마운트 해제 확인"
             if (prepared.args[1] == "mount" and len(mounted) == 1
                     and mounted[0].startswith(("/media/", "/run/media/"))):
-                result = run("/usr/bin/findmnt", "-n", "-o", "MAJ:MIN,OPTIONS", "--mountpoint", mounted[0])
+                try:
+                    result = run("/usr/bin/findmnt", "-n", "-o", "MAJ:MIN,OPTIONS", "--mountpoint", mounted[0])
+                except ReadError:
+                    return "결과 미확인 · 연결 후 마운트 옵션을 조회할 수 없습니다."
                 fields = result.split()
                 if (len(fields) == 2 and fields[0] == disk["maj:min"]
                         and {"ro", "nosuid", "nodev", "noexec"} <= set(fields[1].split(","))):
                     return "실제 변경 완료 · 읽기 전용 연결 확인"
     else:
         action = prepared.helper[0]
-        if not (current_helper() if action in ADMIN_FIELDS else installed()):
+        if not helper_ready(action):
             return "실패 · 전용 권한 도구 설치 상태를 확인하세요."
         try:
             output = run(privilege.PKEXEC, "--disable-internal-agent", HELPER, *prepared.helper,

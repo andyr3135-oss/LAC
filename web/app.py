@@ -718,7 +718,7 @@ def create_app(config=None):
         devices = []
         if "device" in fields and prepared is None:
             try:
-                devices = list(controls.partitions().values())
+                devices = [d for d in controls.partitions().values() if controls.disk_available(d, action)]
             except (ReadError, ValueError):
                 error = "파티션을 조회할 수 없습니다."
         if values is None:
@@ -786,7 +786,7 @@ def create_app(config=None):
             drawer_title=management.ACTIONS[action][0],
             action=action, actions=management.ACTIONS, service_actions=management.MODULE_ACTIONS["services"], field_labels=management.FIELDS, fields=fields,
             managed_packages=management.MANAGED_PACKAGES,
-            helper_ready=controls.current_helper() if action in management.ADMIN_FIELDS else controls.installed(),
+            helper_ready=controls.helper_ready(action),
             devices=devices, jobs=controls.LABELS, needs_helper=action in controls.ADMIN,
             schedules=controls.schedules() if not request.headers.get("X-LAC-Drawer") else None,
             values=values, focus=focus, back=back,

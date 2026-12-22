@@ -175,6 +175,27 @@ def fw_args(args):
     check(re.fullmatch("[0-9]{1,5}", port) and 1 <= int(port) <= 65535)
 
 
+def static_ipv4(address, gateway):
+    """Validate the same ordinary, on-link IPv4 configuration on both sides of pkexec."""
+    if "/" not in address:
+        raise ValueError("IPv4 주소에 /24와 같은 프리픽스를 포함하세요.")
+    try:
+        interface = ipaddress.IPv4Interface(address)
+        route = ipaddress.IPv4Address(gateway) if gateway else None
+    except ValueError as exc:
+        raise ValueError("IPv4 주소, 프리픽스, 게이트웨이를 확인하세요.") from exc
+    network = interface.network
+    if route is not None and (route not in network or route == interface.ip):
+        raise ValueError("게이트웨이는 같은 서브넷의 다른 주소여야 합니다.")
+    for host in (interface.ip, route):
+        if host is None:
+            continue
+        if (host.is_unspecified or host.is_loopback or host.is_multicast or host.is_reserved
+                or (network.prefixlen < 31 and host in (network.network_address, network.broadcast_address))):
+            raise ValueError("주소와 게이트웨이에 사용 가능한 호스트 주소를 입력하세요.")
+    return str(interface), str(route) if route is not None else ""
+
+
 def ipv4(profile):
     return [call(NM, "-g", "ipv4." + field, "--escape", "no", "connection", "show", "uuid", profile)
             for field in ("method", "addresses", "gateway")]
@@ -227,21 +248,21 @@ def guarded(kind, args):
             shutil.copyfile(path, STATE / path.name)
             (STATE / path.name).chmod(0o600)
     else:
+        check(kind in ("network-static", "network-dhcp", "network-activate"))
+        check(len(args) == (3 if kind == "network-static" else 1))
         profile = str(UUID(args[0]))
         check(profile == args[0])
         data["profile"] = profile
         if kind == "network-activate":
-            check(len(args) == 1)
             checkpoint = call(*BUS, "CheckpointCreate", "aouu", "0", "240", "0")
             check(re.fullmatch(r'o "/org/freedesktop/NetworkManager/Checkpoint/\d+"', checkpoint))
             data["checkpoint"] = checkpoint.split('"')[1]
         else:
-            data["old"] = ipv4(profile)
-            check(data["old"][0] in ("auto", "manual"))
             values = ["auto", "", ""]
             if kind == "network-static":
-                values = ["manual", str(ipaddress.IPv4Interface(args[1])),
-                          str(ipaddress.IPv4Address(args[2])) if args[2] else ""]
+                values = ["manual", *static_ipv4(*args[1:])]
+            data["old"] = ipv4(profile)
+            check(data["old"][0] in ("auto", "manual"))
     try:
         call(RUN, "--unit=lac-revert-" + ticket, "--on-active=180s", "--timer-property=AccuracySec=1s",
              HELPER, "restore", ticket)

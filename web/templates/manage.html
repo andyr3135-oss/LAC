@@ -6,6 +6,7 @@
   {% if needs_helper and not helper_ready %}<p class="notice simulation">현재 버전의 권한 도구가 필요합니다. 설치 전에는 미리보기만 가능합니다. README의 기본 제어 권한 도구 설치 항목을 확인하세요.</p>{% endif %}
   {{ flow.workflow(('작업 선택', '변경 미리보기', '실행 결과'), 1 if prepared else (2 if result else 0)) }}
   {% set action_label = actions[action][0] %}
+  {% set disk_action = action in ('disk-mount', 'disk-unmount') %}
   {% if back and not drawer_request %}<a class="context-back" href="{{ back[0] }}">← {{ back[1] }} 화면으로</a>{% endif %}
   {% if not enabled %}
   <p class="notice simulation">서버 설정에서 실제 적용이 꺼져 있습니다. 실제 적용을 사용하려면 <code>LAC_ENABLE_ADMIN=1</code>로 서버를 다시 실행하세요.</p>
@@ -34,7 +35,7 @@
     </dl>
     <p class="{{ 'notice error' if action in high_risk else 'notice' }}">{{ prepared.note or '실행 전에 대상을 확인하세요.' }}</p>
     <details class="selection-search">
-      <summary>{{ '내부 API 작업의 CLI 대응과 확인 방법' if not prepared.requires_admin else '실행할 명령과 확인 방법' }}</summary>
+      <summary>{{ '실행할 명령과 확인 방법' if prepared.requires_admin or disk_action else '내부 API 작업의 CLI 대응과 확인 방법' }}</summary>
       <pre><code>{{ prepared.command }}</code></pre>
       <pre><code>{{ prepared.verification }}</code></pre>
     </details>
@@ -82,6 +83,10 @@
     <div class="disclosure-content">
   {% endif %}
   <section class="panel change-panel">
+  {% if disk_action %}
+  <p class="notice">시스템 디스크와 미디어 경로 밖에 마운트된 디스크는 선택에서 제외합니다. UDisks가 관리자 승인을 요청할 수 있습니다.</p>
+  {% if not devices and not error %}<p role="status">선택할 수 있는 파티션이 없습니다.</p>{% endif %}
+  {% endif %}
   {% if action in ("power-now","reboot-now") %}
   <p class="notice error">실제 적용 시 모든 사용자 세션과 실행 중인 작업이 중단됩니다.</p>
   {% elif action == "process-term" %}
@@ -143,7 +148,7 @@
     {% endif %}
     {% endfor %}
     {% if action == 'file-edit' and not values.get('revision') %}<p>파일 탐색기에서 편집할 텍스트 파일을 선택하세요.</p>{% endif %}
-    <div><button type="submit" {% if (action == 'file-edit' and not values.get('revision')) or profile_error or identity_error %}disabled{% endif %}>변경 내용 확인</button></div>
+    <div><button type="submit" {% if (action == 'file-edit' and not values.get('revision')) or (disk_action and not devices) or profile_error or identity_error %}disabled{% endif %}>변경 내용 확인</button></div>
   </form>
   {% if profile_error %}<p class="notice error">{{ profile_error }}</p>{% endif %}
   {% if identity_error %}<p class="notice error">{{ identity_error }}</p>{% endif %}

@@ -383,12 +383,56 @@ def browser_fixture(home):
     return {"services": (*service[:2], lambda: [source]), "processes": (*processes[:2], sample_processes)}
 
 
+def exercise_network_storage(browser, app, output, expect):
+    """Inspect previews with fixed inputs. No host interface or disk is selected."""
+    profile = "a1b2c3d4-e5f6-4b1b-8a8a-0123456789ab"
+    disk = dict(name="vdb1", fstype="ext4", mountpoints=[None], uuid="sample", **{"maj:min": "8:17"})
+    with (patch("core.basic_controls.partitions", return_value={"vdb1": disk}),
+          patch("core.management.profiles", return_value=[(profile, "시험 연결")]),
+          session(browser, app, "light", *VIEWPORTS[0]) as context):
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        for action in ("disk-mount", "network-static"):
+            page.goto(ORIGIN + "/manage?operation=" + action)
+            check_layout(page)
+            page.locator("details[data-drawer-url] > summary").click()
+            drawer = page.locator("#work-drawer")
+            if action == "disk-mount":
+                expect(drawer).to_contain_text("시스템 디스크", timeout=15000)
+                drawer.locator("select[name=device]").select_option("vdb1")
+                command = "ro,nosuid,nodev,noexec"
+            else:
+                drawer.locator("select[name=profile]").select_option(profile)
+                drawer.locator("input[name=address]").fill("192.0.2.10/24")
+                drawer.locator("input[name=gateway]").fill("192.0.2.1")
+                command = "ipv4.addresses 192.0.2.10/24 ipv4.gateway 192.0.2.1"
+            drawer.get_by_role("button", name="변경 내용 확인", exact=True).click()
+            form = drawer.locator("form[data-drawer-apply]")
+            expect(form).to_be_visible(timeout=30000)
+            assert command in form.get_attribute("data-confirm-command")
+            drawer.get_by_text("실행할 명령과 확인 방법", exact=True).click()
+            expect(drawer.locator(".selection-search code").first).to_contain_text(command)
+            for theme in ("light", "dark"):
+                page.emulate_media(color_scheme=theme)
+                expect(page.locator("html")).to_have_attribute("data-theme", theme)
+                for width, height in VIEWPORTS:
+                    page.set_viewport_size({"width": width, "height": height})
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    expect(form.locator("[name=confirm]")).not_to_be_checked()
+                    expect(form.locator("button")).to_be_visible()
+                    page.screenshot(path=output / f"{action}-{theme}-{width}x{height}.png", animations="disabled")
+        assert not errors, errors
+
+
 def main():
     from playwright.sync_api import expect, sync_playwright
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("/tmp/lac-browser-check"))
-    output = parser.parse_args().output
+    parser.add_argument("--network-storage", action="store_true", help="네트워크와 스토리지 미리보기만 검사")
+    args = parser.parse_args()
+    output = args.output
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="lac-browser-") as temporary, sync_playwright() as playwright:
         app = create_app({"TESTING": True, "AUDIT_DB": Path(temporary) / "audit.sqlite3",
@@ -410,6 +454,9 @@ def main():
                   patch("web.app.service_boot_states", return_value={"worker-health.service": "disabled"}),
                   patch("core.basic_controls.current_helper", return_value=True),
                   patch("core.handover.system.services", modules["services"][2])):
+                if args.network_storage:
+                    exercise_network_storage(browser, app, output, expect)
+                    return
                 capture(browser, app, output, expect)
                 exercise(browser, app, output, expect)
                 exercise_handover(browser, app, output, expect)

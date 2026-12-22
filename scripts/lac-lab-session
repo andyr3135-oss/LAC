@@ -27,7 +27,11 @@ for attempt in {1..100}; do
         [[ $(ps -p "$worker" -o ppid= | tr -d ' ') == "$master" ]] || exit 1
         echo 'http://127.0.0.1:25439 에서 로그인하세요. 변경 승인 시 이 터미널에 VM 관리자 암호를 입력하세요.'
         echo 'Ctrl+C로 웹 세션을 닫습니다. VM 종료는 호스트에서 ./scripts/lac-lab stop 을 실행하세요.'
-        pkttyagent --process "$worker"
+        if [[ -x /usr/bin/udisksctl ]]; then
+            "$LAC_PYTHON" -I scripts/lac-lab-agent.py "$worker"
+        else
+            pkttyagent --process "$worker"
+        fi
         exit
     fi
     sleep 1

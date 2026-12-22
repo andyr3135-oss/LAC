@@ -49,7 +49,8 @@ class ManagementPlanTests(unittest.TestCase):
             self.assertEqual(details["verified"], verified)
 
     def test_account_group_and_service_plans(self):
-        with patch.object(management, "account", return_value=SimpleNamespace(pw_uid=1001, pw_gid=2000)), \
+        with patch.object(management.os, "geteuid", return_value=1000), \
+             patch.object(management, "account", return_value=SimpleNamespace(pw_uid=1001, pw_gid=2000)), \
              patch.object(management, "group", return_value=SimpleNamespace(gr_gid=2100)):
             operations = {
                 "user-add": ({"user": "student"}, "useradd"),
@@ -84,7 +85,7 @@ class ManagementPlanTests(unittest.TestCase):
             self.assertEqual(fixed.args[-2:], ("ipv4.gateway", "192.0.2.1"))
             self.assertIn("auto", management.plan("network-dhcp", options).args)
             self.assertIn("up", management.plan("network-activate", options).args)
-            for gateway in ("192.0.2.20", "198.51.100.1"):
+            for gateway in ("192.0.2.20", "198.51.100.1", "192.0.2.0", "192.0.2.255"):
                 with self.assertRaises(ValueError):
                     management.plan("network-static", {**options, "gateway": gateway})
             with self.assertRaises(ValueError):

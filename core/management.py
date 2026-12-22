@@ -1,6 +1,5 @@
 """Validate and execute the console's supported system changes."""
 import grp
-import ipaddress
 import os
 import pwd
 import re
@@ -12,7 +11,7 @@ from uuid import UUID
 
 from core import files, process_control, basic_controls
 from core.activity import observe
-from core.lac_admin import ADMIN_FIELDS, MANAGED_PACKAGES, MEMBERSHIP, PROTECTED_GROUPS, admin_command, admin_ids
+from core.lac_admin import ADMIN_FIELDS, MANAGED_PACKAGES, MEMBERSHIP, PROTECTED_GROUPS, admin_command, admin_ids, static_ipv4
 from core.files import owned_file
 from core.system import ACCOUNT_COLUMNS, ReadError, accounts, groups, run, run_result, table
 
@@ -211,16 +210,7 @@ def network_plan(action, values):
                     (NMCLI, "connection", "show", "--active"), "활성화 중 네트워크 연결이 끊길 수 있습니다.")
     if action == "network-dhcp":
         return Plan(base + ("ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", ""), verify, note)
-    if "/" not in values["address"]:
-        raise ValueError("IPv4 주소에 /24와 같은 프리픽스를 포함하세요.")
-    try:
-        address = str(ipaddress.IPv4Interface(values["address"]))
-        gateway = str(ipaddress.IPv4Address(values["gateway"])) if values["gateway"] else ""
-    except ValueError as exc:
-        raise ValueError("IPv4 주소, 프리픽스, 게이트웨이를 확인하세요.") from exc
-    interface = ipaddress.IPv4Interface(address)
-    if gateway and (ipaddress.IPv4Address(gateway) not in interface.network or gateway == str(interface.ip)):
-        raise ValueError("게이트웨이는 같은 서브넷의 다른 주소여야 합니다.")
+    address, gateway = static_ipv4(values["address"], values["gateway"])
     return Plan(base + ("ipv4.method", "manual", "ipv4.addresses", address, "ipv4.gateway", gateway), verify, note)
 
 

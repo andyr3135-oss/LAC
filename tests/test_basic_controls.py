@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import re
@@ -94,6 +95,103 @@ class BasicTests(unittest.TestCase):
                     self.assertIn("미확인", management.execute(plan, {"device": "test"}))
             with patch.object(controls, "run", side_effect=["", "1:2 ro,nodev,nosuid,noexec"]):
                 self.assertIn("완료", management.execute(plan, {"device": "test"}))
+
+    def test_system_disk_is_excluded_even_with_nested_root_and_unused_sibling(self):
+        def partition(name):
+            return dict(name=name, type="part", fstype="ext4", uuid="test-" + name,
+                        mountpoints=[None], **{"maj:min": "8:1"})
+
+        root = dict(type="lvm", mountpoints=["/"])
+        system = dict(type="disk", mountpoints=[None], children=[
+            dict(partition("sda1"), children=[root]), partition("sda2")])
+        extra = dict(type="disk", mountpoints=[None], children=[partition("sdb1")])
+        with patch.object(controls, "run") as run:
+            run.return_value = json.dumps({"blockdevices": [system, extra]})
+            self.assertEqual(list(controls.partitions()), ["sdb1"])
+            with self.assertRaises(ValueError):
+                management.plan("disk-mount", {"device": "sda2"})
+            run.return_value = json.dumps({"blockdevices": [extra]})
+            with self.assertRaisesRegex(ValueError, "시스템 디스크"):
+                controls.partitions()
+
+    def test_disk_options_match_operation_and_show_empty_state(self):
+        client = create_app({"TESTING": True, "AUDIT_DB": self.db}).test_client()
+        def form(action):
+            return client.get("/manage?operation=" + action, headers={"X-LAC-Drawer": "1"}).get_data(as_text=True)
+
+        devices = {name: dict(name=name, fstype="ext4", mountpoints=paths) for name, paths in [
+            ("free1", [None]), ("media1", ["/media/test"]), ("boot1", ["/boot"]),
+        ]}
+        with patch.object(controls, "partitions", return_value=devices):
+            mount, unmount = form("disk-mount"), form("disk-unmount")
+            self.assertIn('value="free1"', mount)
+            self.assertNotIn('value="media1"', mount)
+            self.assertIn('value="media1"', unmount)
+            self.assertNotIn('value="free1"', unmount)
+            self.assertNotIn('value="boot1"', mount + unmount)
+            devices.clear()
+            empty = form("disk-mount")
+            self.assertIn("선택할 수 있는 파티션이 없습니다.", empty)
+            self.assertIn('disabled>변경 내용 확인', empty)
+
+    def test_disk_authorization_busy_and_timeout_are_distinct(self):
+        disk = {"mountpoints": ["/media/test"], "maj:min": "1:2", "uuid": "sample"}
+        values = {"device": "test"}
+        with patch.object(controls, "partitions", return_value={"test": disk}):
+            plan = management.plan("disk-unmount", values)
+            for state, suffix, message in [
+                ("error", "NotAuthorizedCanObtain", "PolicyKit"),
+                ("error", "DeviceBusy", "사용 중"),
+                ("timeout", "", "결과 미확인"),
+            ]:
+                diagnostic = "org.freedesktop.UDisks2.Error." + suffix + ": private detail"
+                error = controls.ReadError(state, controls.UDISKS, diagnostic=diagnostic)
+                with self.subTest(state=state, suffix=suffix), patch.object(controls, "run", side_effect=error):
+                    outcome = management.execute(plan, values)
+                    self.assertIn(message, outcome)
+                    self.assertNotIn("private detail", outcome)
+
+    def test_disk_readback_error_or_replacement_never_confirms_success(self):
+        disk = {"mountpoints": [None], "maj:min": "1:2", "uuid": "sample"}
+        values = {"device": "test"}
+        with patch.object(controls, "partitions", return_value={"test": disk}) as parts:
+            plan = management.plan("disk-mount", values)
+            disk["mountpoints"] = ["/media/test"]
+            with patch.object(controls, "run", side_effect=["", controls.ReadError("denied", "findmnt")]):
+                self.assertIn("미확인", management.execute(plan, values))
+            disk["uuid"] = "replaced"
+            with patch.object(controls, "run", return_value="") as run:
+                self.assertIn("미확인", management.execute(plan, values))
+                run.assert_called_once()
+                parts.side_effect = controls.ReadError("timeout", "lsblk")
+                self.assertIn("미확인", management.execute(plan, values))
+
+    def test_guarded_network_revalidates_argv_before_any_system_change(self):
+        with patch.object(admin, "STATE", self.home), patch.object(admin, "call") as run:
+            for action, args in [
+                ("network-static", [PROFILE, "192.0.2.10/24", "192.0.2.10"]),
+                ("network-static", [PROFILE, "192.0.2.10/24", "198.51.100.1"]),
+                ("network-static", [PROFILE, "192.0.2.10/24", "192.0.2.255"]),
+                ("network-static", [PROFILE, "192.0.2.0/24", ""]),
+                ("network-static", [PROFILE, "192.0.2.10", ""]),
+                ("network-static", [PROFILE, "192.0.2.10/24"]),
+                ("network-dhcp", [PROFILE, "extra"]),
+                ("network-activate", []),
+            ]:
+                with self.subTest(action=action, args=args), self.assertRaises(ValueError):
+                    admin.guarded(action, args)
+            run.assert_not_called()
+        self.assertEqual(admin.static_ipv4("192.0.2.0/31", "192.0.2.1"), ("192.0.2.0/31", "192.0.2.1"))
+        self.assertEqual(admin.static_ipv4("192.0.2.10/32", ""), ("192.0.2.10/32", ""))
+
+    def test_network_requires_current_helper(self):
+        with patch.object(management, "profiles", return_value=[(PROFILE, "test")]), \
+             patch.object(controls, "installed", return_value=True), \
+             patch.object(controls, "current_helper", return_value=False), patch.object(controls, "run") as run:
+            for action in controls.GUARDED:
+                values = dict(profile=PROFILE, address="192.0.2.10/24", gateway="")
+                self.assertIn("실패", management.execute(management.plan(action, values), values))
+            run.assert_not_called()
 
     def test_upgrade_simulation(self):
         with patch.object(controls, "run", side_effect=["Installed: 1\n Candidate: 2", "", "Inst sample (2)"]):

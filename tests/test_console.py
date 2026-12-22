@@ -47,7 +47,12 @@ class LiveUbuntuTests(unittest.TestCase):
         matches = [row for row in system.processes()[0].rows if row[0] in independent]
         self.assertTrue(matches)
         for row in matches:
-            self.assertEqual(row[-1], independent[row[0]])
+            actual, expected = row[-1], independent[row[0]]
+            # A kernel worker's current workqueue can change between the two ps calls.
+            if re.fullmatch(r"kworker/u?\d+:\d+H?(-.*)?", expected):
+                self.assertEqual(actual.partition("-")[0], expected.partition("-")[0])
+            else:
+                self.assertEqual(actual, expected)
 
     def test_network_and_systemd_report_live_availability(self):
         cases = [
