@@ -43,7 +43,11 @@ class ManagementPlanTests(unittest.TestCase):
                                            ("start", "failed", False), ("reload", "active", True)]:
             plan = management.plan("service-" + operation, {"unit": "lac-test.service"})
             result = system.CommandResult(plan.verify, state + "\n", 0)
-            with patch.object(management, "run_result", return_value=result) as read:
+            steady = {"ActiveState": state, "SubState": "running", "Result": "success", "ExecMainCode": "0",
+                      "ExecMainStatus": "0", "NRestarts": "0"}
+            with patch.object(management, "run_result", return_value=result) as read, \
+                 patch.object(management, "service_status", return_value=steady), \
+                 patch.object(management, "SETTLE_SECONDS", 0.05), patch.object(management, "SETTLE_INTERVAL", 0.01):
                 _, details = management.verify_service(plan)
             read.assert_called_once_with(*plan.verify)
             self.assertEqual(details["verified"], verified)

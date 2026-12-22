@@ -9,9 +9,9 @@
     <ol>
       {% for event in cli_events %}
       <li data-kind="{{ event.kind }}" data-state="{{ event.state }}">
-        <code>{% if event.kind == "command" %}<span aria-hidden="true">$ </span>{% endif %}{{ event.label }}</code>
+        <code>{% if event.kind in ("command", "watch") %}<span aria-hidden="true">$ </span>{% endif %}{{ event.label }}</code>
         <div class="cli-event-meta">
-          <span>{{ "데이터 원본" if event.kind == "source" else "명령" }}</span>
+          <span>{{ {"source": "데이터 원본", "socket": "연결 확인", "watch": "상태 관찰"}.get(event.kind, "명령") }}</span>
           <span>{{ cli_states.get(event.state, "오류") }} · {{ event.ms }} ms</span>
         </div>
       </li>

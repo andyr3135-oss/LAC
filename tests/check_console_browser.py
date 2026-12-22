@@ -506,6 +506,50 @@ def exercise_service_readiness(browser, app, output, expect):
         assert not errors, errors
 
 
+def exercise_service_failure(browser, output, expect, temporary):
+    """Walk preview, confirm, apply and result for a unit that exits after start. Nothing reaches systemd."""
+    from core import basic_controls, management, system
+    app = create_app({"TESTING": True, "AUDIT_DB": Path(temporary) / "failure-audit.sqlite3",
+                      "ADMIN_LIVE": True, "FIREWALL_LIVE": False})
+    healthy = {"ActiveState": "active", "SubState": "running", "Result": "success", "ExecMainCode": "0", "ExecMainStatus": "0", "NRestarts": "0"}
+    exited = {**healthy, "ActiveState": "failed", "SubState": "failed", "Result": "exit-code", "ExecMainCode": "1", "ExecMainStatus": "3"}
+    reads = iter([healthy])
+    lines = ["2026-12-22T02:03:28+0000 lab systemd[1]: Started LAC failure diagnosis sample.",
+             "2026-12-22T02:03:28+0000 lab sh[3497]: lac-fail: configuration file /etc/lac-fail.conf is missing",
+             "2026-12-22T02:03:28+0000 lab systemd[1]: lac-fail.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED"]
+    with (patch.object(basic_controls, "run", return_value="executed"),
+          patch.object(management, "run_result", return_value=system.CommandResult((), "active\n", 0)),
+          patch.object(management, "service_status", side_effect=lambda unit: next(reads, exited)),
+          patch("web.app.journal", return_value=[system.Table("Journal", ("로그",), [(line,) for line in lines], "ok")]),
+          session(browser, app, "dark", 1200, 700) as context):
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(ORIGIN + "/manage?operation=service-start")
+        page.locator("details[data-drawer-url] > summary").click()
+        drawer = page.locator("#work-drawer")
+        drawer.locator("input[name=unit]").fill("lac-fail.service")
+        drawer.get_by_role("button", name="변경 내용 확인", exact=True).click()
+        form = drawer.locator("form[data-drawer-apply]")
+        expect(form).to_be_visible(timeout=30000)
+        form.locator("[name=confirm]").check()
+        form.locator("button").click()
+        page.locator("#confirm-dialog").get_by_role("button", name="적용 요청").click()
+        expect(drawer.locator(".drawer-content p[role=status]").first).to_contain_text("active였던 서비스가", timeout=20000)
+        expect(drawer.locator(".failure-log li")).to_have_count(3)
+        expect(drawer.locator(".failure-log")).to_contain_text("lac-fail.conf is missing")
+        expect(drawer.locator(".readiness-checks")).to_contain_text("종료 코드 3")
+        expect(drawer.locator(".execution-event", has_text="상태 관찰")).to_have_attribute("data-state", "error")
+        for theme in ("dark", "light"):
+            page.emulate_media(color_scheme=theme)
+            for width, height in VIEWPORTS:
+                page.set_viewport_size({"width": width, "height": height})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                drawer.locator(".failure-log").scroll_into_view_if_needed()
+                page.screenshot(path=output / f"service-failure-{theme}-{width}x{height}.png", animations="disabled")
+        assert not errors, errors
+
+
 def seed_readiness_audit(database):
     from core import audit
     unit = "worker-health.service"
@@ -562,12 +606,14 @@ def main():
                     return
                 if args.service_readiness:
                     exercise_service_readiness(browser, app, output, expect)
+                    exercise_service_failure(browser, output, expect, temporary)
                     return
                 capture(browser, app, output, expect)
                 exercise(browser, app, output, expect)
                 exercise_handover(browser, app, output, expect)
                 exercise_enterprise(browser, app, output, expect)
                 exercise_service_readiness(browser, app, output, expect)
+                exercise_service_failure(browser, output, expect, temporary)
         finally:
             browser.close()
 

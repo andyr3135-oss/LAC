@@ -11,7 +11,7 @@ from http.client import HTTPException
 from io import BytesIO
 from itertools import accumulate
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time as wall_clock
 
 from flask import Flask, abort, g, jsonify, redirect, render_template, request, send_file, session, url_for
 
@@ -119,6 +119,7 @@ def create_app(config=None):
     def navigation_context():
         return {
             "high_risk": management.HIGH_RISK,
+            "settle_seconds": management.SETTLE_SECONDS,
             "shortcuts": controls.SHORTCUTS, "control_labels": management.ACTIONS,
             "pending_change": controls.pending() if getattr(g, "lac_authenticated", False) or app.testing else None,
             "helper_ready": controls.installed(),
@@ -722,6 +723,18 @@ def create_app(config=None):
         name, data = artifact
         return send_file(BytesIO(data), mimetype="application/octet-stream", as_attachment=True, download_name=name)
 
+    def failure_log(detail):
+        """Read the unit's journal since the change started. Shown on the page, never written to the audit DB."""
+        verification = detail.get("verification") or {}
+        if not verification.get("failure") or not detail.get("started_at"):
+            return None
+        try:
+            entries, = journal(verification["unit"], since_epoch=max(0, int(detail["started_at"]) - 1))
+        except (KeyError, ValueError):
+            return None
+        return {"state": entries.state, "message": entries.message, "lines": [row[0] for row in entries.rows[-12:]],
+                "unit": verification["unit"]}
+
     def render_management(action, error=None, status=200, prepared=None, review=None, values=None):
         fields = management.ACTIONS[action][1]
         devices = []
@@ -778,6 +791,7 @@ def create_app(config=None):
                 recent = {**recent, "detail": audit.details(app.config["AUDIT_DB"], [result]).get(result, {})}
             except (OSError, sqlite3.Error):
                 error = error or "감사 상세를 읽을 수 없습니다."
+            recent = {**recent, "failure_log": failure_log(recent.get("detail") or {})}
         back = None
         if focus in ("user", "group"):
             query_key = focus
@@ -872,6 +886,7 @@ def create_app(config=None):
             return render_management(action, "이미 처리한 요청입니다.", 409, values=values)
         _, audit_id = attempt
         start = monotonic()
+        started_at = int(wall_clock())
         trail = activity.events.get()
         first_event = len(trail)
         try:
@@ -894,7 +909,7 @@ def create_app(config=None):
             if not verification["verified"]:
                 outcome = "결과 미확인 · 권한 변경 후 stat 조회 결과를 확인하세요."
         details = {"events": trail[first_event:], "verification": verification,
-                   "ms": round((monotonic() - start) * 1000), "action": action}
+                   "ms": round((monotonic() - start) * 1000), "action": action, "started_at": started_at}
         try:
             audit.finish_apply(database, audit_id, outcome, details)
         except (OSError, sqlite3.Error):

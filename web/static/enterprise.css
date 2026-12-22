@@ -293,7 +293,7 @@ dialog::backdrop { background: rgb(4 4 8 / .60); }
 .change-summary dt { color: var(--muted); }
 .change-form, .live-controls { display: grid; gap: 12px; }
 .change-form label { display: grid; gap: 4px; }
-.change-form .field-help { color: var(--muted); font-size: 14px; font-weight: 450; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+.field-help { color: var(--muted); font-size: 14px; font-weight: 450; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
 .change-form button, .live-controls button { justify-self: start; }
 .permission-editor { display: grid; gap: 8px; }
 .permission-editor fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 0; }

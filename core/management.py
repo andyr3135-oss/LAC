@@ -24,6 +24,11 @@ READY_ACTIONS = ("service-start", "service-restart")
 READY_HOST = "127.0.0.1"
 READY_TIMEOUT = 10.0
 READY_INTERVAL = 0.2
+# A Type=exec unit can report active and exit a moment later; watch it briefly before calling it done.
+SETTLE_SECONDS = 1.5
+SETTLE_INTERVAL = 0.25
+STATUS_PROPERTIES = ("ActiveState", "SubState", "Result", "ExecMainCode", "ExecMainStatus", "NRestarts")
+EXIT_CODES = {"1": "종료 코드", "2": "시그널", "3": "시그널(코어 덤프)"}
 
 FIELDS = {
     **basic_controls.FIELDS,
@@ -293,24 +298,66 @@ def probe_port(port, timeout=1.0):
         return "other"
 
 
-def wait_for_port(port, timeout=None, interval=None):
-    """Poll a loopback TCP port; acceptance shows a listener exists, not which process owns it."""
+def wait_for_port(port, timeout=None, interval=None, alive=None):
+    """Poll a loopback TCP port; acceptance shows a listener exists, not which process owns it.
+
+    alive() is consulted about once a second so a unit that stops while starting ends the wait early.
+    """
     timeout = READY_TIMEOUT if timeout is None else timeout
     interval = READY_INTERVAL if interval is None else interval
-    start = monotonic()
+    start = last_check = monotonic()
     counts = {"accepted": 0, "refused": 0, "other": 0}
+    stopped = False
     with observe("socket", f"connect() · {READY_HOST}:{port}") as event:
         while True:
             reply = probe_port(port)
             counts[reply] += 1
             if reply == "accepted" or monotonic() - start >= timeout:
                 break
+            if alive is not None and monotonic() - last_check >= 1.0:
+                last_check = monotonic()
+                if not alive():
+                    stopped = True
+                    break
             sleep(interval)
         if event is not None and reply != "accepted":
             event["state"] = "error"
     return {"port": port, "accepted": reply == "accepted", "attempts": sum(counts.values()),
-            "refused": counts["refused"], "other_errors": counts["other"],
+            "refused": counts["refused"], "other_errors": counts["other"], "stopped": stopped,
             "ms": round((monotonic() - start) * 1000), "timeout_s": timeout}
+
+
+def service_status(unit):
+    output = run(SYSTEMCTL, "show", "--property=" + ",".join(STATUS_PROPERTIES), "--", unit)
+    values = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+    return {key: values.get(key, "") for key in STATUS_PROPERTIES}
+
+
+def failure_summary(status):
+    """Describe systemd's own verdict; journal text is read separately and never stored."""
+    parts = [f"상태 {status['ActiveState'] or '알 수 없음'}/{status['SubState'] or '-'}"]
+    if status["Result"] and status["Result"] != "success":
+        parts.append(f"결과 {status['Result']}")
+    if status["ExecMainCode"] in EXIT_CODES and status["ExecMainStatus"] not in ("", "0"):
+        parts.append(f"{EXIT_CODES[status['ExecMainCode']]} {status['ExecMainStatus']}")
+    if status["NRestarts"] not in ("", "0"):
+        parts.append(f"자동 재시작 {status['NRestarts']}회")
+    return " · ".join(parts)
+
+
+def settle(unit, before):
+    """Watch a freshly started unit; return the status that ended the watch and the elapsed time."""
+    start = monotonic()
+    status = before
+    with observe("watch", f"{SYSTEMCTL} show --property={','.join(STATUS_PROPERTIES)} -- {unit}") as event:
+        while monotonic() - start < SETTLE_SECONDS:
+            sleep(SETTLE_INTERVAL)
+            status = service_status(unit)
+            if status["ActiveState"] != "active" or status["NRestarts"] != before["NRestarts"]:
+                if event is not None:
+                    event["state"] = "error"
+                break
+    return status, round((monotonic() - start) * 1000)
 
 
 def admin_plan(action, values):
@@ -425,21 +472,44 @@ def verify_admin(prepared):
 
 def verify_service(prepared):
     expected = {"stop": "inactive", "enable": "enabled", "disable": "disabled"}.get(prepared.args[1], "active")
+    unit = prepared.verify[-1]
     try:
         result = run_result(*prepared.verify)
     except ReadError as exc:
         verification = {"output": str(exc), "returncode": exc.returncode, "verified": False}
         return "결과 미확인 · 서비스 상태를 조회할 수 없습니다.", verification
     state = result.output.strip()
-    verification = {"output": state, "returncode": result.returncode, "verified": state == expected}
+    verification = {"output": state, "returncode": result.returncode, "verified": state == expected, "unit": unit}
     if state != expected:
-        return f"결과 미확인 · 기대 상태 {expected}, 관측 상태 {state or '알 수 없음'}", verification
+        outcome = f"결과 미확인 · 기대 상태 {expected}, 관측 상태 {state or '알 수 없음'}"
+        if prepared.helper[0] in MODULE_ACTIONS["services"] and expected in ("active", "inactive"):
+            outcome = attach_failure(verification, unit, outcome)
+        return outcome, verification
     if prepared.helper[0] not in READY_ACTIONS:
         return f"실제 변경 완료 · 서비스 상태 {state}", verification
-    if prepared.ready_port is None:
+    try:
+        before = service_status(unit)
+        if prepared.ready_port is None:
+            final, elapsed = settle(unit, before)
+            ready = None
+        else:
+            ready = wait_for_port(prepared.ready_port, alive=lambda: service_status(unit)["ActiveState"] == "active")
+            final, elapsed = service_status(unit), ready["ms"]
+    except ReadError:
+        verification["verified"] = False
+        return "결과 미확인 · 시작 후 서비스 상태를 다시 조회할 수 없습니다.", verification
+    restarted = final["NRestarts"] != before["NRestarts"]
+    verification["stability"] = {"observed_ms": elapsed, "final": final["ActiveState"], "restarted": restarted}
+    if final["ActiveState"] != "active" or restarted:
+        verification["verified"] = False
+        if ready is not None:
+            verification["readiness"] = dict(ready, checked=True)
+        outcome = f"결과 미확인 · active였던 서비스가 {elapsed / 1000:.1f}초 안에 {'자동 재시작됨' if restarted else final['ActiveState'] + '로 바뀜'}"
+        return attach_failure(verification, unit, outcome, final), verification
+    if ready is None:
         verification["readiness"] = {"checked": False}
-        return f"실제 변경 완료 · 서비스 상태 {state} · 요청 응답 준비는 확인하지 않음", verification
-    ready = wait_for_port(prepared.ready_port)
+        return (f"실제 변경 완료 · 서비스 상태 {state} · {SETTLE_SECONDS:g}초 동안 유지 · 요청 응답 준비는 확인하지 않음",
+                verification)
     address = f"{READY_HOST}:{ready['port']}"
     refused = f"거부 {ready['refused']}회" + (f", 기타 오류 {ready['other_errors']}회" if ready["other_errors"] else "")
     verification["readiness"] = dict(ready, checked=True)
@@ -452,3 +522,14 @@ def verify_service(prepared):
         outcome = f"결과 미확인 · 서비스 상태 {state}, {summary}"
     verification["output"] = f"{state} · {summary}"
     return outcome, verification
+
+
+def attach_failure(verification, unit, outcome, status=None):
+    try:
+        status = status or service_status(unit)
+    except ReadError:
+        return outcome
+    verification["failure"] = {key: status[key] for key in STATUS_PROPERTIES}
+    summary = failure_summary(status)
+    verification["output"] = summary
+    return f"{outcome} · {summary}"

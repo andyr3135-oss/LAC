@@ -18,6 +18,15 @@
     {% if result.detail %}
       {% with detail = result.detail %}{% include "execution_details.html" %}{% endwith %}
     {% endif %}
+    {% if result.failure_log %}
+    <div class="inspector-section journal-preview failure-log">
+      <div><h3>작업 이후 로그 · {{ result.failure_log.unit }}</h3><a class="text-link" href="{{ url_for('page', module='logs', unit=result.failure_log.unit) }}">전체 로그</a></div>
+      <p class="field-help">작업을 시작한 시각부터 조회한 최근 {{ result.failure_log.lines|length }}줄입니다. 화면에만 표시하고 감사 기록에는 저장하지 않습니다.</p>
+      {% if result.failure_log.state != 'ok' %}<p class="notice error">{{ result.failure_log.message }}</p>
+      {% elif not result.failure_log.lines %}<p class="notice">작업 이후 기록된 로그가 없습니다.</p>
+      {% else %}<ol>{% for line in result.failure_log.lines %}<li>{{ line }}</li>{% endfor %}</ol>{% endif %}
+    </div>
+    {% endif %}
     <details class="selection-search">
       <summary>변경 요청과 CLI 확인 방법</summary>
       <pre><code>{{ result.command }}</code></pre>

@@ -372,7 +372,7 @@ JOURNAL_WINDOWS = {"1h": ("1 hour ago", "최근 1시간"), "24h": ("24 hours ago
                    "7d": ("7 days ago", "최근 7일")}
 
 
-def journal(unit="", priority="", keyword="", window="", boot="", kernel=False):
+def journal(unit="", priority="", keyword="", window="", boot="", kernel=False, since_epoch=None):
     if boot not in ("", "0", "-1"):
         raise ValueError("조회할 부팅 범위를 선택하세요.")
     if kernel and unit:
@@ -385,7 +385,11 @@ def journal(unit="", priority="", keyword="", window="", boot="", kernel=False):
         raise ValueError("키워드는 120자 이내로 입력하세요.")
     if window and window not in JOURNAL_WINDOWS:
         raise ValueError("목록에서 조회 시간 범위를 선택하세요.")
+    if since_epoch is not None and (window or not isinstance(since_epoch, int) or not 0 <= time.time() - since_epoch <= 7 * 86400):
+        raise ValueError("조회 시작 시각이 올바르지 않습니다.")
     args = ["journalctl", "--no-pager", "--lines=100", "--output=short-iso"]
+    if since_epoch is not None:
+        args.append(f"--since=@{since_epoch}")
     if boot:
         args.append(f"--boot={boot}")
     if kernel:
