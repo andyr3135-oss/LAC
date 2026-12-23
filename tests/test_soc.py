@@ -158,3 +158,30 @@ class SocTests(TestCase):
             with patch.object(soc, "scan", side_effect=ValueError("bad input")):
                 soc_monitor.poll(path)
             self.assertEqual(soc_monitor.coverage(path)[-1][1], "error")
+
+
+class SshOriginTests(TestCase):
+    """The login name is chosen by the client and may look like a log line."""
+
+    def cases(self, *messages):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "audit.sqlite3"
+            soc.ingest(path, "\n".join(json.dumps({"_COMM": "sshd", "__REALTIME_TIMESTAMP": str((600 + i) * 1000000),
+                                                   "MESSAGE": message}) for i, message in enumerate(messages)))
+            return [(case["source"], case["failures"], case["success_seen"]) for case in soc.recent(path)]
+
+    def test_name_cannot_blame_another_address(self):
+        # Written by OpenSSH 8.9 for: ssh -l 'a from 198.51.100.7 port 22 ssh2' (addresses replaced)
+        forged = "Failed password for invalid user a from 198.51.100.7 port 22 ssh2 from 203.0.113.9 port 40984 ssh2"
+        self.assertEqual(self.cases(*[forged] * 5), [("203.0.113.9", 5, 0)])
+        self.assertEqual(self.cases(*[forged.replace("203.0.113.9", "2001:db8::9")] * 5), [("2001:db8::9", 5, 0)])
+
+    def test_name_with_spaces_is_counted(self):
+        self.assertEqual(self.cases(*["Failed password for invalid user a b from 203.0.113.9 port 4 ssh2"] * 5),
+                         [("203.0.113.9", 5, 0)])
+
+    def test_key_details_and_keyboard_interactive(self):
+        failed = ["Failed keyboard-interactive/pam for demo from 203.0.113.9 port 4 ssh2"] * 4 + [
+            "Failed publickey for demo from 203.0.113.9 port 4 ssh2: ED25519-CERT SHA256:x ID k from 198.51.100.7 port 1 ssh2"]
+        accepted = "Accepted publickey for demo from 203.0.113.9 port 4 ssh2: ED25519 SHA256:abc"
+        self.assertEqual(self.cases(*failed, accepted), [("203.0.113.9", 5, 1)])

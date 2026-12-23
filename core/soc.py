@@ -10,8 +10,13 @@ from time import time
 
 from core import audit, system
 
-FAILED = re.compile(r"^Failed (?:password|publickey) for (?:invalid user )?\S+ from (\S+) port \d+(?: ssh2)?(?:[: ].*)?$")
-ACCEPTED = re.compile(r"^Accepted (?:password|publickey) for \S+ from (\S+) port \d+(?: ssh2)?(?:[: ].*)?$")
+# The client chooses the login name, and sshd writes it unquoted: it may contain spaces or even
+# " from 192.0.2.1 port 22 ssh2". sshd cuts the name at ":", so the last address before the first
+# colon after the name is the real one, and only ": details" or the end may follow "ssh2".
+_ORIGIN = r"[^:]* from (\S+) port \d+ ssh2(?:: .*)?"
+_METHOD = r"(?:password|publickey|keyboard-interactive/pam)"
+FAILED = re.compile(rf"Failed {_METHOD} for (?:invalid user )?{_ORIGIN}")
+ACCEPTED = re.compile(rf"Accepted {_METHOD} for {_ORIGIN}")
 STAGES = ("신규", "조사 중", "정상 활동 확인", "대응 검증 완료")
 
 
