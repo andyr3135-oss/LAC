@@ -7,8 +7,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090B">
-  <title>{{ labels[module] }} | LAC</title>
+  <title>PLAC · {{ labels[module] }}</title>
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <link rel="icon" href="{{ url_for('static', filename='whale.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='enterprise.css') }}">
 </head>
 <body class="enterprise">
@@ -16,7 +17,7 @@
   <div class="console-shell">
     <aside class="rail" id="console-rail">
       <div class="rail-brand">
-        <a href="{{ url_for('page') }}" title="LAC">{{ enterprise.product('LAC', 'Linux Administration Center', 'lac') }}</a>
+        <a href="{{ url_for('page') }}" title="PLAC">{{ enterprise.product('PLAC', 'Linux Administration Center') }}</a>
       </div>
       <nav class="rail-nav" aria-label="관리 메뉴">
         {% for section, keys in navigation %}

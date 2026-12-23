@@ -62,7 +62,7 @@
 <div class="view-toolbar soc-tools">
 <form method="post"><input type="hidden" name="csrf" value="{{ token }}"><button class="primary-button" name="action" value="scan">지금 분석</button></form>
 <a class="quiet-button" href="{{ url_for('page', module='firewall', scope='host', action='deny', port=22, protocol='tcp') }}">차단 IP 직접 지정</a><a class="quiet-button" href="{{ url_for('soc_example') }}">예시 사건 보기</a><a class="quiet-button" href="{{ url_for('soc_response_example') }}">전체 대응 체험</a></div>
-<div class="soc-body"><p>최근 1시간의 SSH 저널 최대 1,000건에서 동일 IP의 10분 구간 인증 실패가 5회 이상이면 사건을 생성합니다. 해당 사건의 실패 후 10분 안에 같은 IP가 로그인하면 성공 기록을 연결합니다.</p>
+<div class="soc-body"><details class="soc-rule"><summary>탐지 기준</summary><p>최근 1시간의 SSH 저널 최대 1,000건에서 동일 IP의 10분 구간 인증 실패가 5회 이상이면 사건을 생성합니다. 해당 사건의 실패 후 10분 안에 같은 IP가 로그인하면 성공 기록을 연결합니다.</p></details>
 {% if session.soc_result %}<p role="status">최근 분석 결과 · {{ session.soc_result }}</p>{% endif %}</div></section></div>
 {% endblock %}
 

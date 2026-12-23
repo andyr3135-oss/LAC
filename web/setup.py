@@ -13,8 +13,8 @@ def main():
     path = state_directory() / "auth.sqlite3"
     if path.exists():
         raise SystemExit("관리자 계정이 이미 설정되어 있습니다.")
-    password = getpass("LAC 관리자 암호 (12자 이상): ")
-    if password != getpass("LAC 관리자 암호 확인: "):
+    password = getpass("PLAC 관리자 암호 (12자 이상): ")
+    if password != getpass("PLAC 관리자 암호 확인: "):
         raise SystemExit("두 암호가 일치하지 않습니다.")
     try:
         initialize(path, password)

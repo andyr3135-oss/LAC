@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/screenshots/readme/hero.png" alt="LAC 대표 화면: 대시보드와 비밀번호 재설정 변경 확인 패널">
+  <img src="docs/screenshots/readme/hero.png" alt="PLAC 대표 화면: 대시보드와 비밀번호 재설정 변경 확인 패널">
 </p>
 
-LAC · Linux Administration Center
-=================================
+PLAC · Linux Administration Center
+====================================
 
 **명령어 없이 Ubuntu 호스트를 관리하고, 화면 작업이 실제로 어떤 명령으로 실행되는지 배우는 로컬 관리 콘솔**
 
@@ -171,7 +171,7 @@ flowchart LR
 | 2 | 관리자 작업 16종, 파일 보호·백업, SOC | 완료 |
 | 3 | 네트워크·방화벽 자동 복구, 서비스 응답 확인, 정해진 작업 예약 | 격리 VM 검증 |
 | 남은 검증 | 데스크톱 PolicyKit 창 승인 흐름, 실제 DHCP 임대, 물리 디스크, 개별 업데이트 실행 | 진행 예정 |
-| 다음 | LAC 기반 터미널 제품 [TAC](https://github.com/andyr3135-oss/Terminal-Access-Center-TAC)(SSH 원격 접속·SFTP 전송) | 첫 개발판 공개 |
+| 다음 | PLAC 기반 터미널 제품 [PTAC](https://github.com/andyr3135-oss/Terminal-Access-Center-TAC)(SSH 원격 접속·SFTP 전송) | 첫 개발판 공개 |
 
 빠른 시작
 --------
@@ -182,7 +182,7 @@ flowchart LR
 ./scripts/lac-lab
 ```
 
-최초 실행 때 VM 관리자 암호와 LAC 로그인 암호를 따로 정합니다. 준비 완료 안내가 나오면 시험 콘솔을 엽니다.
+최초 실행 때 VM 관리자 암호와 PLAC 로그인 암호를 따로 정합니다. 준비 완료 안내가 나오면 시험 콘솔을 엽니다.
 
 ### 2. Ubuntu 호스트
 
@@ -218,13 +218,13 @@ python -m tests.check_console_browser
 | 패키지 | 운영 도구 설치·제거, 업데이트, 목록 갱신·재부팅 예약 | 예약은 정해진 작업 중에서 고르고 시각만 정합니다 |
 | 스토리지 | 디스크 사용량, 추가 디스크를 읽기 전용으로 연결·해제 | 포맷이나 삭제 기능은 없습니다 |
 | 파일 탐색기 | 홈 폴더 탐색, 편집, 권한 변경, 암호화·압축·백업·무결성 비교 | 암호를 잊으면 암호화한 파일을 되살릴 수 없습니다 |
-| 시스템 로그·감사 기록 | 서비스 로그 찾기, LAC로 한 모든 변경의 결과 | 비밀번호는 어디에도 기록하지 않습니다 |
+| 시스템 로그·감사 기록 | 서비스 로그 찾기, PLAC로 한 모든 변경의 결과 | 비밀번호는 어디에도 기록하지 않습니다 |
 
 ### 변경 작업은 항상 세 단계입니다
 
 1. **작업 선택** · 무엇을 바꿀지 고릅니다.
 2. **변경 내용 확인** · 무엇이 바뀌고 무엇이 그대로인지 읽고, 확인란을 선택한 뒤 **관리자 인증 후 적용**을 누릅니다. 관리자 암호는 Ubuntu 인증 창에 입력합니다.
-3. **실행 결과** · LAC가 다시 조회해 실제로 바뀌었는지 보여 줍니다.
+3. **실행 결과** · PLAC가 다시 조회해 실제로 바뀌었는지 보여 줍니다.
 
 터미널 명령을 배우고 싶다면 2단계의 **실행할 명령과 확인 방법**을 펼치세요. 화면 작업과 똑같은 명령을 복사할 수 있습니다.
 
@@ -241,4 +241,4 @@ python -m tests.check_console_browser
 
 ### 프로젝트 배경
 
-LAC는 인프라 학습 과정의 첫 번째 제품입니다(① LAC → ② [TAC](https://github.com/andyr3135-oss/Terminal-Access-Center-TAC) → ③ [Data Studio](https://github.com/andyr3135-oss/Data-Studio) → ④ ITOC → ⑤ 보안 제품). 개발하며 발견한 문제와 판단 근거를 개인 위키에 모아 다음 제품의 설계와 검증에 씁니다.
+PLAC는 인프라 학습 과정의 첫 번째 제품입니다(① PLAC → ② [PTAC](https://github.com/andyr3135-oss/Terminal-Access-Center-TAC) → ③ [PDAS](https://github.com/andyr3135-oss/Data-Studio) → ④ PIOC → ⑤ 보안 제품). 개발하며 발견한 문제와 판단 근거를 개인 위키에 모아 다음 제품의 설계와 검증에 씁니다.

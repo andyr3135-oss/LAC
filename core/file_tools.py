@@ -88,7 +88,7 @@ def crypt(blob, password, decrypt=False):
     if not 12 <= len(password) <= 256:
         raise ValueError("암호 길이는 12~256자입니다.")
     if decrypt and (not blob.startswith(MAGIC) or len(blob) < len(MAGIC) + 44):
-        raise ValueError("LAC 암호화 파일을 선택하세요.")
+        raise ValueError("PLAC 암호화 파일을 선택하세요.")
     header = blob[:len(MAGIC)+28] if decrypt else MAGIC + secrets.token_bytes(28)
     key = Scrypt(salt=header[-28:-12], length=32, n=2**15, r=8, p=1).derive(password.encode())
     cipher = AESGCM(key)

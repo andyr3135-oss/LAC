@@ -16,7 +16,6 @@
         <div><dt>iptables {{ family }} 백엔드</dt><dd><code>{{ target or "확인 불가" }}</code></dd></div>
         {% endfor %}
       </dl>
-      <p>iptables-nft 백엔드에서는 iptables 인터페이스로 추가된 규칙이 nftables 규칙 집합에 나타날 수 있습니다. 실제 적용 상태는 아래 조회 결과에서 확인합니다.</p>
       {% for label, state, text in rulesets %}
       <details class="selection-search"{% if loop.first %} open{% endif %}>
         <summary>{{ label }}</summary>

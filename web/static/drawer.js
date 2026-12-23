@@ -30,7 +30,7 @@
   // Approval and post-change checks can take several seconds; show what is being awaited.
   function showWaiting() {
     const started = Date.now();
-    status.textContent = "관리자 승인과 실행 결과 확인을 기다리는 중입니다. 인증 창이나 LAC를 실행한 터미널을 확인하세요. ";
+    status.textContent = "관리자 승인과 실행 결과 확인을 기다리는 중입니다. 인증 창이나 PLAC를 실행한 터미널을 확인하세요. ";
     const elapsed = document.createElement("span");
     elapsed.className = "drawer-elapsed";
     elapsed.setAttribute("aria-hidden", "true");

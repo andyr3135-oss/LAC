@@ -3,7 +3,7 @@
 {% block heading %}
   {% block page_header %}
   <header class="view-heading">
-    <div><h1>{{ labels[module] }}</h1><p>{{ description }}</p></div>
+    <div><h1>{{ labels[module] }}</h1>{% if learning_view or module == 'learn' %}<p>{{ description }}</p>{% endif %}</div>
     {% if management_url or refresh_url %}
     <div class="page-actions">
       {% if management_url %}<a class="primary-button" data-drawer-link href="{{ management_url }}">{{ enterprise.icon('plus') }} {{ management_label }}</a>{% endif %}
