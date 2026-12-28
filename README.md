@@ -19,7 +19,7 @@ Flask 웹 콘솔과 Textual 터미널 화면에서 호스트 상태, 사용자·
 
 [작업 흐름](#작업-흐름) · [주요 기능](#주요-기능) · [아키텍처](#아키텍처) · [화면 갤러리](#화면-갤러리) · [검증 기록](#검증-기록) · [로드맵](#개발-진행도와-로드맵) · [빠른 시작](#빠른-시작)
 
-**발표 자료** · [PLAC PPT](docs/presentation/PLAC.pptx) · [PDF](docs/presentation/PLAC.pdf) (14장, 시연 영상은 PPT에 포함)
+**발표 자료** · [PLAC PPT](docs/presentation/PLAC.pptx) · [PDF](docs/presentation/PLAC.pdf) (13장, 시연 영상은 PPT에 포함, 글꼴은 [Pretendard](https://github.com/orioncactus/pretendard))
 
 **네 제품이 이어지는 흐름** · PLAC 감지 → PIOC 접수 → PTAC 처리 → PDAS 보고서
 
