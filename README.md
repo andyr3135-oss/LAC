@@ -19,6 +19,12 @@ Flask 웹 콘솔과 Textual 터미널 화면에서 호스트 상태, 사용자·
 
 [작업 흐름](#작업-흐름) · [주요 기능](#주요-기능) · [아키텍처](#아키텍처) · [화면 갤러리](#화면-갤러리) · [검증 기록](#검증-기록) · [로드맵](#개발-진행도와-로드맵) · [빠른 시작](#빠른-시작)
 
+**네 제품이 이어지는 흐름** · PLAC 감지 → PIOC 접수 → PTAC 처리 → PDAS 보고서
+
+<p align="center"><img src="https://raw.githubusercontent.com/andyr3135-oss/Portfolio-Data/main/docs/screenshots/four-products-demo.gif" alt="PLAC가 멈춘 웹 서비스를 찾아 PIOC에 접수하고, 담당자가 PTAC로 고친 뒤 PDAS 월간 보고서에 집계되는 시연"></p>
+
+격리한 시험 서버와 가상 데이터로 촬영했고 기다리는 시간은 줄였습니다.
+
 > [!WARNING]
 > 실제 시스템을 변경하는 도구입니다. 처음에는 [격리 VM](docs/VM_ADMIN.md)에서 `./scripts/lac-lab`으로 실행하고, 운영 호스트에서는 `LAC_ENABLE_ADMIN=0 LAC_ENABLE_FIREWALL=0 ./run.sh`로 미리보기만 켜서 확인하세요.
 
