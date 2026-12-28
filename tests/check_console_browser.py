@@ -4,8 +4,10 @@ Run with python -m tests.check_console_browser after installing Playwright
 and its Chromium browser in a development environment.
 """
 import argparse
+import json
 import os
 import re
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -21,7 +23,7 @@ from web.app import MODULES, create_app
 ORIGIN = "http://localhost"
 VIEWPORTS = ((1920, 1080), (1440, 900), (1280, 720), (1200, 700))
 PAGES = ("/soc", "/storage", "/packages", "/services", "/files", "/protection", "/file-backup", "/file-compression", "/processes", "/network", "/accounts", "/groups", "/accounts?user=root", "/groups?group=root", "/firewall",
-         "/logs", "/audit", "/manage")
+         "/logs", "/audit", "/link", "/manage")
 
 
 def check_layout(page):
@@ -69,8 +71,8 @@ def session(browser, app, theme, width, height):
     return context
 
 
-def capture(browser, app, output, expect):
-    for theme in ("light", "dark"):
+def capture(browser, app, output, expect, themes=("light", "dark")):
+    for theme in themes:
         for width, height in VIEWPORTS:
             with session(browser, app, theme, width, height) as context:
                 page = context.new_page()
@@ -642,6 +644,66 @@ def exercise_password_schedule(browser, output, expect, temporary):
         assert not errors, errors
 
 
+def exercise_resource_watch(browser, output, expect, temporary):
+    """The incident page while linked: servers, usage, limits, a refused limit that stays as typed."""
+    from core import link, remote
+    database = Path(temporary) / "link" / "audit.sqlite3"
+    long = "/srv/" + "backup-archive-" * 5
+    usage = {"memory": (93.4, "사용 93.4% · 남은 메모리 0.5 GiB · 스왑 71% 사용"), "disk:/": (69.9, "사용 69.9% · 남은 공간 11.0 GiB"),
+             "disk:/var": (95.1, "사용 95.1% · 남은 공간 812 MiB"), f"disk:{long}": (99.0, "사용 99.0% · 남은 공간 40 MiB"), "disk:/data": None}
+    link.save(database, {"port": 8800, "key": "ab" * 32, "urgent": [], "exclude": [], "disk": 90, "memory": 90, "skip": [long],
+                         "servers": {"1": {"at": "ops@192.0.2.10:22", "urgent": True}, "2": {"at": "ops@192.0.2.11:22", "urgent": False}}})
+    servers = {str(i): remote.Server(str(i), name, f"192.0.2.{9 + i}", 22, "ops", "", "", None, "/x")
+               for i, name in enumerate(("web-01", "db-01", "build-01", "아주 긴 이름을 붙인 사내 파일 공유 서버 이중화 예비 장비"), 1)}
+    with closing(link.connect_db(database)) as db, db:
+        at = link.now_text()
+        db.executemany("INSERT INTO items VALUES(?,?,?,?,?)", [("", "disk:/var", "this-pc", "failed", at), ("", "memory", "this-pc", "failed", at),
+                                                                  ("1", "nginx.service", "web-01", "failed", at), ("2", "server", "db-01", "failed", at)])
+        for i, problem in (("1", ""), ("2", "제한 시간 안에 응답이 없습니다.")):
+            link.fact(db, f"server:{i}", json.dumps({"at": at, "problem": problem, "blind": "", "usage": {} if problem else {"memory": [41.0, "사용 41.0% · 남은 메모리 9.4 GiB"]}}))
+        db.executemany("INSERT INTO events(id, host, unit, state, at, body, status, ticket) VALUES(?,?,?,?,?,'{}','sent',?)",
+                       [("1", "web-01", "nginx.service", "failed", at, 11), ("2", "this-pc", "disk:/var", "failed", at, 12), ("3", "db-01", "server", "failed", at, 13)])
+        link.fact(db, "ok", at)
+    app = create_app({"TESTING": True, "AUDIT_DB": database})
+    with (patch("core.link.measure", return_value=(usage, True)), patch("core.link.remote.book", return_value=servers),
+          patch("core.link.remote.look", side_effect=remote.Unseen("인증에 실패했습니다. 키 로그인만 쓸 수 있습니다."))):
+        for theme in ("light", "dark"):
+            for width, height in VIEWPORTS:
+                with session(browser, app, theme, width, height) as context:
+                    page = context.new_page()
+                    page.goto(ORIGIN + "/link")
+                    check_layout(page)
+                    row = page.get_by_role("region", name="디스크와 메모리").locator("tr", has_text="디스크 /var")
+                    expect(row).to_contain_text("부족")
+                    expect(row).to_contain_text("90%")
+                    expect(page.get_by_role("region", name="지금 실패한 서비스")).not_to_contain_text("디스크")
+                    expect(page.get_by_role("region", name="접수 기록")).to_contain_text("디스크 /var")
+                    far = page.get_by_role("region", name="다른 서버")
+                    expect(far.locator("tr", has_text="web-01")).to_contain_text("정상")
+                    expect(far.locator("tr", has_text="db-01")).to_contain_text("접속 안 됨")
+                    page.screenshot(path=output / f"link-watch-{theme}-{width}x{height}.png", full_page=True)
+        with session(browser, app, "light", 1280, 720) as context:
+            page = context.new_page()
+            page.goto(ORIGIN + "/link")
+            page.get_by_label("디스크 부족 기준(%)").fill("85")
+            page.get_by_label("메모리 부족 기준(%)").fill("")
+            page.get_by_label("감시하지 않을 디스크").fill("var")
+            page.locator("form", has=page.get_by_label("디스크 부족 기준(%)")).get_by_role("button", name="저장").click()
+            expect(page.locator("[role=alert]", has_text="디스크 경로를 확인하세요")).to_be_visible()
+            expect(page.get_by_label("디스크 부족 기준(%)")).to_have_value("85")
+            page.get_by_label("감시하지 않을 디스크").fill("/var")
+            page.locator("form", has=page.get_by_label("디스크 부족 기준(%)")).get_by_role("button", name="저장").click()
+            expect(page.get_by_text("감시 설정을 저장했습니다.")).to_be_visible()
+            saved = link.load(database)
+            assert (saved["disk"], saved["memory"], saved["skip"]) == (85, None, ["/var"]), saved
+            page.get_by_label("build-01 감시").check()
+            page.get_by_label("web-01 긴급").uncheck()
+            page.get_by_role("region", name="다른 서버").locator("xpath=..").get_by_role("button", name="저장").click()
+            expect(page.locator("[role=alert]", has_text="build-01: 인증에 실패했습니다")).to_be_visible()
+            assert {i: v["urgent"] for i, v in link.load(database)["servers"].items()} == {"1": False, "2": False}
+            page.screenshot(path=output / "link-refused.png")
+
+
 def seed_readiness_audit(database):
     from core import audit
     unit = "worker-health.service"
@@ -671,6 +733,7 @@ def main():
     parser.add_argument("--network-storage", action="store_true", help="네트워크와 스토리지 미리보기만 검사")
     parser.add_argument("--service-readiness", action="store_true", help="서비스 응답 확인 미리보기만 검사")
     parser.add_argument("--password-schedule", action="store_true", help="비밀번호 재설정과 정해진 작업 예약만 검사")
+    parser.add_argument("--part", choices=("light", "dark", "flow", "watch"), help="전체 검사의 한 부분만 (네 부분은 서로 독립이라 동시에 돌릴 수 있다)")
     args = parser.parse_args()
     output = args.output
     output.mkdir(parents=True, exist_ok=True)
@@ -704,7 +767,13 @@ def main():
                 if args.password_schedule:
                     exercise_password_schedule(browser, output, expect, temporary)
                     return
-                capture(browser, app, output, expect)
+                if args.part in (None, "watch"):
+                    exercise_resource_watch(browser, output, expect, temporary)
+                for theme in ("light", "dark"):
+                    if args.part in (None, theme):
+                        capture(browser, app, output, expect, (theme,))
+                if args.part not in (None, "flow"):
+                    return
                 exercise(browser, app, output, expect)
                 exercise_handover(browser, app, output, expect)
                 exercise_enterprise(browser, app, output, expect)

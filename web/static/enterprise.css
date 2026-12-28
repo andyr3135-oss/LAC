@@ -701,3 +701,10 @@ dialog::backdrop { background: rgb(4 6 10 / .52); -webkit-backdrop-filter: blur(
 .soc-rule > summary::after { content: " +"; }
 .soc-rule[open] > summary::after { content: " −"; }
 .soc-rule > p { margin-top: 6px; }
+.link-units { width: 100%; resize: vertical; padding: 8px 12px; color: var(--text); background: var(--background); border: 1px solid var(--border); border-radius: 8px; font: 14px/1.6 var(--mono); }
+.link-off { margin-top: 16px; }
+.link-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.usage-grid td:nth-child(n+3) { white-space: nowrap; }
+.server-grid th:first-child, .server-grid td:first-child { width: 64px; }
+.server-grid small { display: block; color: var(--muted); font-size: 13px; }
+.usage-grid td:nth-child(2) { min-width: 120px; overflow-wrap: anywhere; }

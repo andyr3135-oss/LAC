@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block content %}
+{% set names = {'failed': '실패', 'recovered': '정상', 'released': '감시 제외', 'before': '연결 전부터 실패'} %}
+{% set short = {'failed': '부족', 'recovered': '정상', 'released': '감시 안 함'} %}
+{% set reach = {'failed': '접속 안 됨', 'recovered': '정상', 'released': '감시 안 함', 'waiting': '확인 중', 'unknown': '확인 못 함'} %}
+{% set tones = {'waiting': 'inactive', 'unknown': 'failed', 'failed': 'failed', 'recovered': 'active', 'released': 'inactive', 'before': 'inactive'} %}
+<div class="soc-board">
+{% if saved %}<p class="notice success" role="status">{{ saved }}</p>{% endif %}
+{% for name, reason in refused %}<p class="notice error" role="alert">{{ name }}: {{ reason }}</p>{% endfor %}
+{% if view.error and not error %}<p class="notice error" role="alert">{{ view.error }}</p>{% endif %}
+{% if view.looked %}<p class="notice error" role="alert">{{ view.looked }}</p>{% endif %}
+<div class="soc-overview">
+<section class="surface"><div class="surface-heading"><h2>PIOC 연결</h2>
+  <span class="state-pill" data-tone="{{ 'active' if view.online else 'failed' if view.linked else 'inactive' }}">{{ '연결됨' if view.online else '연락 안 됨' if view.linked else '연결 안 됨' }}</span></div>
+  <div class="soc-body">
+  {% if view.linked %}
+  <dl class="change-summary">
+    <div><dt>주소</dt><dd>127.0.0.1:{{ view.port }}</dd></div>
+    <div><dt>마지막 연락</dt><dd>{{ view.ok|link_time }}</dd></div>
+    <div><dt>보낼 사건</dt><dd>{{ view.waiting }}건</dd></div>
+  </dl>
+  <form class="live-controls link-off" method="post"><input type="hidden" name="csrf" value="{{ token }}"><input type="hidden" name="action" value="disconnect">
+    <button class="danger-button" type="submit">연결 해제</button></form>
+  {% else %}
+  <form class="change-form" method="post" autocomplete="off"><input type="hidden" name="csrf" value="{{ token }}"><input type="hidden" name="action" value="connect">
+    <label>연결 키<input type="password" name="key" required maxlength="80" autocomplete="new-password" placeholder="PIOC 설정 → 연결에서 만든 키"></label>
+    <label>PIOC 포트<input type="text" name="port" inputmode="numeric" pattern="\d{4,5}" required value="{{ view.port or 8800 }}"></label>
+    <button type="submit">연결</button></form>
+  {% endif %}
+  </div></section>
+{% if view.linked %}
+<section class="surface"><div class="surface-heading"><h2>감시 설정</h2></div>
+  <div class="soc-body"><form class="change-form" method="post"><input type="hidden" name="csrf" value="{{ token }}"><input type="hidden" name="action" value="change">
+    <div class="link-limits">
+      <label>디스크 부족 기준(%)<input type="number" name="disk" min="50" max="99" value="{{ view.disk }}" placeholder="감시 안 함"></label>
+      <label>메모리 부족 기준(%)<input type="number" name="memory" min="50" max="99" value="{{ view.memory }}" placeholder="감시 안 함"></label>
+    </div>
+    <label>긴급(P1)으로 접수할 서비스<textarea class="link-units" name="urgent" rows="3" spellcheck="false" placeholder="nginx.service">
+{{ view.urgent }}</textarea></label>
+    <label>감시하지 않을 서비스<textarea class="link-units" name="exclude" rows="3" spellcheck="false">
+{{ view.exclude }}</textarea></label>
+    <label>감시하지 않을 디스크<textarea class="link-units" name="skip" rows="2" spellcheck="false" placeholder="/mnt/backup">
+{{ view.skip }}</textarea></label>
+    <button type="submit">저장</button></form></div></section>
+{% endif %}
+</div>
+{% if view.linked %}
+<section class="surface"><div class="surface-heading"><h2>다른 서버</h2><span>{{ view.servers|selectattr('watched')|list|length }}대 감시</span></div>
+  {% if view.book %}<p class="list-empty">{{ view.book }}</p>
+  {% elif not view.servers %}<p class="list-empty">PTAC에 등록한 서버가 없습니다. PTAC에 대상을 등록하고 호스트 키를 확인하면 여기서 고를 수 있습니다.</p>
+  {% else %}<form method="post"><input type="hidden" name="csrf" value="{{ token }}"><input type="hidden" name="action" value="servers">
+  <div class="results-scroll" tabindex="0" role="region" aria-label="다른 서버"><table class="data-grid resource-grid server-grid"><thead><tr><th scope="col">감시</th><th scope="col">서버</th><th scope="col">상태</th><th scope="col">접속 안 되면 긴급(P1)</th></tr></thead>
+  <tbody>{% for s in view.servers %}<tr><td><input type="checkbox" name="watch" value="{{ s.id }}" aria-label="{{ s.title }} 감시" {{ 'checked' if s.watched }}></td>
+  <td><b>{{ s.title }}</b><small>{{ s.address }}</small></td>
+  <td><span class="state-pill" data-tone="{{ tones[s.state] }}">{{ reach[s.state] }}</span>{% if s.note %}<small>{{ s.note }}</small>{% endif %}</td>
+  <td><input type="checkbox" name="urgent" value="{{ s.id }}" aria-label="{{ s.title }} 긴급" {{ 'checked' if s.urgent }}></td></tr>{% endfor %}</tbody></table></div>
+  <div class="soc-body"><button class="primary-button" type="submit">저장</button></div></form>{% endif %}
+</section>
+<section class="surface"><div class="surface-heading"><h2>디스크와 메모리</h2></div>
+  <div class="results-scroll" tabindex="0" role="region" aria-label="디스크와 메모리"><table class="data-grid resource-grid usage-grid"><thead><tr><th scope="col">대상</th><th scope="col">서버</th><th scope="col">상태</th><th scope="col">사용량</th><th scope="col">기준</th></tr></thead>
+  <tbody>{% for server, name, reading, limit, state in view.resources %}<tr><td>{{ name }}</td><td>{{ server }}</td><td><span class="state-pill" data-tone="{{ tones[state] if reading or not limit else 'inactive' }}">{{ short[state] if reading or not limit else '읽지 못함' }}</span></td><td>{{ reading[1] if reading else '—' }}</td><td>{{ limit ~ '%' if limit else '—' }}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+<section class="surface"><div class="surface-heading"><h2>지금 실패한 서비스</h2><span>{{ view.units|length }}개</span></div>
+  {% if view.units %}<div class="results-scroll" tabindex="0" role="region" aria-label="지금 실패한 서비스"><table class="data-grid resource-grid"><thead><tr><th scope="col">서비스</th><th scope="col">서버</th><th scope="col">상태</th><th scope="col">확인 시각</th></tr></thead>
+  <tbody>{% for id, server, unit, state, since in view.units %}<tr><td>{% if id %}{{ unit }}{% else %}<a class="text-link" href="{{ url_for('page', module='logs', unit=unit) }}">{{ unit }}</a>{% endif %}</td><td>{{ server }}</td><td><span class="state-pill" data-tone="{{ tones[state] }}">{{ names[state] }}</span></td><td>{{ since|link_time }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="list-empty">실패한 서비스가 없습니다.</p>{% endif %}
+</section>
+{% endif %}
+{% if view.linked or view.events %}
+<section class="surface"><div class="surface-heading"><h2>접수 기록</h2><span>최근 {{ view.events|length }}건</span></div>
+  {% if view.events %}<div class="results-scroll" tabindex="0" role="region" aria-label="접수 기록"><table class="data-grid resource-grid"><thead><tr><th scope="col">시각</th><th scope="col">서버</th><th scope="col">대상</th><th scope="col">상태</th><th scope="col">PIOC 요청</th></tr></thead>
+  <tbody>{% for at, server, unit, state, status, ticket in view.events %}<tr><td>{{ at|link_time }}</td><td>{{ server }}</td><td>{{ unit|link_label }}</td><td><span class="state-pill" data-tone="{{ tones[state] }}">{{ (reach if unit == 'server' and state != 'released' else short if unit is resource and state == 'failed' else names)[state] }}</span></td>
+  <td>{% if status == 'waiting' %}전송 대기{% elif status == 'refused' %}접수 거절{% elif ticket %}#{{ '%04d' % ticket }}{% else %}전달됨{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="list-empty">아직 보낸 사건이 없습니다.</p>{% endif %}
+</section>
+{% endif %}
+</div>
+{% endblock %}

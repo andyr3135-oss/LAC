@@ -161,6 +161,11 @@ def memory_usage():
     return {"used": used, "total": total, "percent": round(100 * used / total, 1)}
 
 
+def mount_path(text):
+    """/proc/mounts writes spaces and the like as octal."""
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), text)
+
+
 def uptime_seconds():
     with observe("source", "/proc/uptime"), Path("/proc/uptime").open() as stream:
         return int(float(stream.read(256).split()[0]))

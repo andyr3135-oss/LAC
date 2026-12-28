@@ -15,7 +15,7 @@ from time import monotonic, time as wall_clock
 
 from flask import Flask, abort, g, jsonify, redirect, render_template, request, send_file, session, url_for
 
-from core import activity, audit, auth, files, file_tools, firewall, handover, management, practical, soc, soc_monitor, soc_response, telemetry
+from core import activity, audit, auth, files, file_tools, firewall, handover, link, management, practical, soc, soc_monitor, soc_response, telemetry
 from core.modules import GUIDE, MODULES
 from core import system
 from core import process_control, basic_controls as controls, lac_admin
@@ -29,6 +29,7 @@ WEB_LABELS = {
     **{key: lesson.label for key, lesson in LESSONS.items()},
     "manage": "시스템 설정",
     "soc": "침해 대응 SOC",
+    "link": "장애 접수",
     "files": "파일 탐색기",
     "protection": "암호화",
     "file-backup": "백업",
@@ -44,7 +45,7 @@ def menu_name(key):
 WEB_NAVIGATION = (
     ("인프라", ("dashboard", "services", "processes", "network", "storage", "packages")),
     ("접근 및 보안", ("accounts", "groups", "firewall", "soc", "files", "protection", "file-backup", "file-compression", "manage")),
-    ("운영 기록", ("logs", "audit")),
+    ("운영 기록", ("logs", "audit", "link")),
 )
 PRIMARY_MODULES = frozenset(key for _, keys in WEB_NAVIGATION for key in keys)
 MENU_SEARCH_KEYS = sorted(PRIMARY_MODULES, key=menu_name)
@@ -102,6 +103,13 @@ def create_app(config=None):
     @app.template_filter()
     def soc_time(value):
         return datetime.fromtimestamp(value).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+    @app.template_filter()
+    def link_time(value):
+        return datetime.fromisoformat(value).astimezone().strftime("%Y-%m-%d %H:%M:%S") if value else "—"
+
+    app.add_template_filter(link.label, "link_label")
+    app.add_template_test(link.is_resource, "resource")
 
     @app.template_filter()
     def file_date(value):
@@ -661,6 +669,49 @@ def create_app(config=None):
         expected = session.get("csrf")
         supplied = request.form.get("csrf", "")
         return expected and compare_digest(supplied.encode(), expected.encode())
+
+    @app.route("/link", methods=["GET", "POST"])
+    def service_link():
+        """Send failed services and short disks or memory to PIOC. Nothing on this host is changed."""
+        database, error = app.config["AUDIT_DB"], None
+        form = request.form
+        try:
+            if request.method == "POST":
+                if not valid_csrf():
+                    abort(403)
+                action = form.get("action")
+                try:
+                    if action == "connect":
+                        link.connect(database, form.get("port", ""), form.get("key", ""))
+                        done = "PIOC와 연결했습니다."
+                    elif action == "change":
+                        link.change(database, form.get("urgent", ""), form.get("exclude", ""), form.get("disk"), form.get("memory"), form.get("skip"))
+                        done = "감시 설정을 저장했습니다."
+                    elif action == "servers":
+                        refused = link.choose(database, {i: i in form.getlist("urgent") for i in form.getlist("watch")})
+                        done = "감시할 서버를 저장했습니다."
+                        if refused:
+                            session["link_refused"] = [[name[:60], reason[:120]] for name, reason in list(refused.items())[:10]]
+                            done = "접속하지 못한 서버를 빼고 저장했습니다."
+                    elif action == "disconnect":
+                        link.disconnect(database)
+                        done = "PIOC 연결을 해제했습니다."
+                    else:
+                        abort(400)
+                except link.LinkError as exc:
+                    error = str(exc)
+                else:
+                    audit.record_outcome(database, f"PIOC 장애 접수 · {action}", done)
+                    session["link_saved"] = done
+                    return redirect(url_for("service_link"), code=303)
+            view = link.overview(database)
+        except (sqlite3.Error, OSError):
+            abort(503)
+        if error and form.get("action") == "change":      # keep what was typed
+            view.update({name: form.get(name, "") for name in ("urgent", "exclude", "disk", "memory", "skip")})
+        return render_template("link.html", module="link", view=view, error=error, saved=session.pop("link_saved", None),
+                               refused=session.pop("link_refused", []),
+                               token=session.setdefault("csrf", secrets.token_hex(24))), 400 if error else 200
 
     @app.route("/practice/<module>", methods=["GET", "POST"])
     def practice(module):
