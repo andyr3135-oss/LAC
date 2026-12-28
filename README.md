@@ -19,6 +19,8 @@ Flask 웹 콘솔과 Textual 터미널 화면에서 호스트 상태, 사용자·
 
 [작업 흐름](#작업-흐름) · [주요 기능](#주요-기능) · [아키텍처](#아키텍처) · [화면 갤러리](#화면-갤러리) · [검증 기록](#검증-기록) · [로드맵](#개발-진행도와-로드맵) · [빠른 시작](#빠른-시작)
 
+**발표 자료** · [PLAC PPT](docs/presentation/PLAC.pptx) · [PDF](docs/presentation/PLAC.pdf) (14장, 시연 영상은 PPT에 포함)
+
 **네 제품이 이어지는 흐름** · PLAC 감지 → PIOC 접수 → PTAC 처리 → PDAS 보고서
 
 <p align="center"><img src="https://raw.githubusercontent.com/andyr3135-oss/Portfolio-Data/main/docs/screenshots/four-products-demo.gif" alt="PLAC가 멈춘 웹 서비스를 찾아 PIOC에 접수하고, 담당자가 PTAC로 고친 뒤 PDAS 월간 보고서에 집계되는 시연"></p>
