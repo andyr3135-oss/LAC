@@ -7,6 +7,10 @@ PLAC · Linux Administration Center
 
 **명령어 없이 Ubuntu 호스트를 관리하고, 화면 작업이 실제로 어떤 명령으로 실행되는지 배우는 로컬 관리 콘솔**
 
+<a href="docs/presentation/PLAC.pdf"><img src="https://raw.githubusercontent.com/andyr3135-oss/Portfolio-Data/main/docs/presentation/web/plac/01.webp" alt="PLAC 소개 PPT 표지, 누르면 PDF 열기" width="480"></a>
+
+**소개 PPT 9장** · **[바로 보기 (PDF)](docs/presentation/PLAC.pdf)** · [PPT 내려받기](docs/presentation/PLAC.pptx?raw=true) (시연 영상 포함, 편집하려면 [Pretendard](https://github.com/orioncactus/pretendard) 글꼴 필요) · [PPT 6개 모아 보기](https://github.com/andyr3135-oss/Portfolio-Data#ppt-모아-보기)
+
 Flask 웹 콘솔과 Textual 터미널 화면에서 호스트 상태, 사용자·그룹, 네트워크, 프로세스, systemd 서비스, 방화벽, Journal을 다룹니다. 모든 변경은 **작업 선택 → 변경 미리보기(실행할 명령 표시) → 관리자 인증 후 적용 → 운영체제 재조회 검증** 순서로 진행되고 감사 기록에 남습니다.
 
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04-e95420)
@@ -18,8 +22,6 @@ Flask 웹 콘솔과 Textual 터미널 화면에서 호스트 상태, 사용자·
 ![theme](https://img.shields.io/badge/Light%20%2F%20Dark-4%20해상도%20검증-475569)
 
 [작업 흐름](#작업-흐름) · [주요 기능](#주요-기능) · [아키텍처](#아키텍처) · [화면 갤러리](#화면-갤러리) · [검증 기록](#검증-기록) · [로드맵](#개발-진행도와-로드맵) · [빠른 시작](#빠른-시작)
-
-**발표 자료** · [PLAC PPT](docs/presentation/PLAC.pptx) · [PDF](docs/presentation/PLAC.pdf) (9장, 시연 영상은 PPT에 포함, 글꼴은 [Pretendard](https://github.com/orioncactus/pretendard))
 
 **네 제품이 이어지는 흐름** · PLAC 감지 → PIOC 접수 → PTAC 처리 → PDAS 보고서
 
