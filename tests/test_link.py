@@ -190,6 +190,25 @@ class LinkTests(TestCase):
         self.use(1, var=70)
         self.assertEqual(self.desk.events()[1:], [("disk:/var", "recovered")])
 
+    def limits(self, target, name, looks):
+        """90 is already short; 87 is not yet enough. Just beside them the answer flips."""
+        self.connect()
+        self.use(9, **{name: 89.9})
+        self.assertEqual(self.desk.events(), [])
+        self.use(looks, **{name: 90})
+        self.assertEqual(self.desk.events(), [(target, "failed")])
+        self.use(9, **{name: 87})
+        self.assertEqual(len(self.desk.events()), 1)
+        self.use(4, **{name: 86.9})
+        self.assertEqual(self.desk.events()[1:], [(target, "recovered")])
+
+    def test_exact_disk_limits(self):
+        self.limits("disk:/var", "var", 2)
+
+    def test_exact_memory_limits(self):
+        with patch("core.link.big_processes", return_value=[]):
+            self.limits("memory", "memory", 4)
+
     def test_short_memory_must_last(self):
         self.connect()
         with patch("core.link.big_processes", return_value=["java 3.1 GiB"]):
