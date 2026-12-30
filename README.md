@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/screenshots/readme/hero.png" alt="PLAC 대표 화면: 대시보드와 서비스 재시작 변경 확인 패널">
+  <img src="docs/screenshots/readme/hero.webp" alt="PLAC 대표 화면: 대시보드와 서비스 재시작 변경 확인 패널">
 </p>
 
 PLAC · Linux Administration Center
@@ -9,13 +9,7 @@ PLAC · Linux Administration Center
 
 Flask 웹 콘솔과 Textual 터미널 화면에서 호스트 상태, 사용자·그룹, 네트워크, 프로세스, systemd 서비스, 방화벽, Journal을 다룹니다. 모든 변경은 **작업 선택 → 변경 미리보기(실행할 명령 표시) → 관리자 인증 후 적용 → 운영체제 재조회 검증** 순서로 진행되고 감사 기록에 남습니다.
 
-![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04-e95420)
-![Python](https://img.shields.io/badge/Python-3.10+-3776ab)
-![Flask](https://img.shields.io/badge/Flask-Gunicorn-0f766e)
-![Textual](https://img.shields.io/badge/TUI-Textual%203.7-5b21b6)
-![PolicyKit](https://img.shields.io/badge/권한-PolicyKit%20%C2%B7%20root%20helper-b45309)
-![systemd](https://img.shields.io/badge/systemd-NetworkManager%20%C2%B7%20UFW-334155)
-![theme](https://img.shields.io/badge/Light%20%2F%20Dark-4%20해상도%20검증-475569)
+`Ubuntu 22.04` `Python 3.10+` `Flask Gunicorn` `TUI Textual 3.7` `권한 PolicyKit · root helper` `systemd NetworkManager · UFW` `Light / Dark 4 해상도 검증`
 
 [작업 흐름](#작업-흐름) · [주요 기능](#주요-기능) · [아키텍처](#아키텍처) · [화면 갤러리](#화면-갤러리) · [검증 기록](#검증-기록) · [로드맵](#개발-진행도와-로드맵) · [빠른 시작](#빠른-시작)
 
@@ -23,7 +17,7 @@ Flask 웹 콘솔과 Textual 터미널 화면에서 호스트 상태, 사용자·
 
 **네 제품이 이어지는 흐름** · PLAC 감지 → PIOC 접수 → PTAC 처리 → PDAS 보고서
 
-<p align="center"><img src="https://raw.githubusercontent.com/andyr3135-oss/Portfolio-Data/main/docs/screenshots/four-products-demo.gif" alt="PLAC가 멈춘 웹 서비스를 찾아 PIOC에 접수하고, 담당자가 PTAC로 고친 뒤 PDAS 월간 보고서에 집계되는 시연"></p>
+<p align="center"><a href="https://raw.githubusercontent.com/andyr3135-oss/Portfolio-Data/main/docs/screenshots/four-products-demo.gif"><img src="docs/screenshots/readme/four-products-demo.webp" alt="PLAC가 멈춘 웹 서비스를 찾아 PIOC에 접수하고, 담당자가 PTAC로 고친 뒤 PDAS 월간 보고서에 집계되는 시연 (정지 그림, 누르면 재생)" width="640"></a><br>▶ 그림을 누르면 시연이 재생됩니다 (2.3MB)</p>
 
 격리한 시험 서버와 가상 데이터로 촬영했고 기다리는 시간은 줄였습니다.
 
@@ -33,7 +27,7 @@ Flask 웹 콘솔과 Textual 터미널 화면에서 호스트 상태, 사용자·
 > [!IMPORTANT]
 > 서버는 일반 계정과 루프백 주소로만 실행되며 세션·CSRF·PolicyKit 권한 경계를 유지합니다. Ubuntu 데스크톱의 PolicyKit 인증 창 승인 흐름은 추가 검증이 남아 있습니다.
 
-<p align="center"><img src="docs/screenshots/readme/dashboard.png" alt="대시보드: 교대 점검, CPU·메모리·디스크·네트워크 카드, 실시간 자원 추이, 호스트 정보"></p>
+<p align="center"><img src="docs/screenshots/readme/dashboard.webp" alt="대시보드: 교대 점검, CPU·메모리·디스크·네트워크 카드, 실시간 자원 추이, 호스트 정보"></p>
 
 작업 흐름
 --------
@@ -59,8 +53,8 @@ flowchart LR
 <table>
   <tr><th>서비스 재시작 · 변경 내용 확인</th><th>시작 직후 종료한 서비스의 원인 로그</th></tr>
   <tr>
-    <td><img src="docs/screenshots/readme/service-readiness.png" alt="서비스 재시작 미리보기와 응답 확인 명령"></td>
-    <td><img src="docs/screenshots/readme/service-failure.png" alt="실패 판정, 종료 코드와 작업 이후 로그"></td>
+    <td><img src="docs/screenshots/readme/service-readiness.webp" alt="서비스 재시작 미리보기와 응답 확인 명령"></td>
+    <td><img src="docs/screenshots/readme/service-failure.webp" alt="실패 판정, 종료 코드와 작업 이후 로그"></td>
   </tr>
 </table>
 
@@ -105,57 +99,7 @@ flowchart LR
 화면 갤러리
 ----------
 
-### 서비스와 프로세스
-
-<table>
-  <tr><th>서비스</th><th>프로세스·포트</th></tr>
-  <tr>
-    <td><img src="docs/screenshots/readme/services.png" alt="systemd 서비스 집계, 목록과 상세"></td>
-    <td><img src="docs/screenshots/readme/processes.png" alt="수신 포트와 프로세스 목록"></td>
-  </tr>
-  <tr><th>프로세스 종료 요청 · 변경 확인</th><th>대시보드 다크 테마</th></tr>
-  <tr>
-    <td><img src="docs/screenshots/readme/term.png" alt="프로세스 종료 요청 미리보기와 CLI 실행 기록"></td>
-    <td><img src="docs/screenshots/readme/dashboard-dark.png" alt="다크 테마 대시보드"></td>
-  </tr>
-</table>
-
-### 계정과 보안
-
-<table>
-  <tr><th>사용자</th><th>비밀번호 재설정</th></tr>
-  <tr>
-    <td><img src="docs/screenshots/readme/accounts.png" alt="사용자 선택과 그룹 소속"></td>
-    <td><img src="docs/screenshots/readme/password-form.png" alt="다음 로그인 때 변경을 요구하는 비밀번호 재설정"></td>
-  </tr>
-  <tr><th>방화벽</th><th>침해 대응 SOC</th></tr>
-  <tr>
-    <td><img src="docs/screenshots/readme/firewall.png" alt="방화벽 정책 조회와 규칙 작성 단계"></td>
-    <td><img src="docs/screenshots/readme/soc.png" alt="SSH 인증 실패 사건 집계와 조사 도구"></td>
-  </tr>
-</table>
-
-### 파일과 시스템 설정
-
-<table>
-  <tr><th>파일 탐색기</th><th>암호화 · 무결성 검사</th></tr>
-  <tr>
-    <td><img src="docs/screenshots/readme/files.png" alt="홈 폴더 트리, 파일 목록과 항목 상세"></td>
-    <td><img src="docs/screenshots/readme/tools-protection.png" alt="AES·GPG 암호화와 SHA-256 비교"></td>
-  </tr>
-  <tr><th>시스템 설정</th><th>정해진 작업 · 매일/매주 반복 예약</th></tr>
-  <tr>
-    <td><img src="docs/screenshots/readme/manage.png" alt="전원 관리, 예약 작업, 작업 선택"></td>
-    <td><img src="docs/screenshots/readme/job-repeat.png" alt="패키지 목록 갱신 매주 반복 예약 미리보기"></td>
-  </tr>
-</table>
-
-<table>
-  <tr><th>감사 기록</th></tr>
-  <tr><td><img src="docs/screenshots/readme/audit.png" alt="관리 요청 이력과 결과"></td></tr>
-</table>
-
-화면은 `python -m tests.check_console_browser`가 임시 감사 DB와 시험용 계정·서비스·파일 데이터로 촬영했습니다(1440×900, 실제 적용 차단). 실제 IP·Journal·디스크 구성이 드러나는 네트워크·로그·스토리지 화면은 싣지 않았습니다.
+화면 13장은 [PLAC 화면 모음](docs/SCREENS.md)에 따로 두었습니다. 서비스·계정·보안·파일·설정과 감사 기록 화면입니다.
 
 검증 기록
 --------
