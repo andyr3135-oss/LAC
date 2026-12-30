@@ -155,7 +155,7 @@
     const palette = getComputedStyle(plot);
     const traceColors = swatches.map(swatch => getComputedStyle(swatch, "::before").backgroundColor);
     const lines = series[selected];
-    const left = selected === "network" ? 85 : 44;
+    const left = selected === "network" ? 100 : 50;
     const right = width - 10;
     const top = 12;
     const bottom = height - 25;
@@ -168,7 +168,7 @@
     const y = value => bottom - value / max * (bottom - top);
     const valueLabel = value => selected === "network" ? bytes(value, true) : percent(value).replace(".0", "");
 
-    context.font = "11px system-ui, sans-serif";
+    context.font = "13px Pretendard, \"Noto Sans CJK KR\", system-ui, sans-serif";
     context.textBaseline = "middle";
     context.strokeStyle = palette.borderTopColor;
     context.fillStyle = palette.color;

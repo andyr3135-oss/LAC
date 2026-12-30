@@ -72,3 +72,13 @@
     });
   }
 })();
+
+/* The side menu scrolls without a bar: mark it while there is more below. */
+(() => {
+  const list = document.querySelector(".rail-nav");
+  if (!list) return;
+  const mark = () => list.classList.toggle("more", list.scrollTop + list.clientHeight < list.scrollHeight - 4);
+  list.addEventListener("scroll", mark, { passive: true });
+  new ResizeObserver(mark).observe(list);
+  mark();
+})();

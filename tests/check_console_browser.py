@@ -89,14 +89,14 @@ def capture(browser, app, output, expect, themes=("light", "dark")):
                 assert len(cards) == 4 and len({card["y"] for card in cards}) == 1
                 assert contrast(page, ".monitor-metric h3", ".monitor-metric") >= 4.5
                 assert contrast(page, ".shift-title time", ".shift-panel") >= 4.5
-                expect(page.locator("body")).to_have_css("font-size", "15px")
-                expect(page.locator(".shift-title time")).to_have_css("font-size", "13px")
+                expect(page.locator("body")).to_have_css("font-size", "16px")
+                expect(page.locator(".shift-title time")).to_have_css("font-size", "15px")
                 assert contrast(page, ".workspace-path [aria-current]", ".workspace-bar") >= 4.5
                 page.screenshot(path=output / f"dashboard-{theme}-{width}x{height}.png")
                 page.locator('[data-resource="cpu"] a').click()
                 expect(page).to_have_url(ORIGIN + "/processes")
                 stop = page.get_by_role("link", name="lac-sample PID 123 종료 요청")
-                assert stop.evaluate("el => getComputedStyle(el).color") in ("rgb(162, 31, 36)", "rgb(252, 165, 165)")
+                assert stop.evaluate("el => getComputedStyle(el).color") in ("rgb(176, 38, 42)", "rgb(255, 123, 114)")
                 stop.click()
                 drawer = page.locator("#work-drawer")
                 drawer.get_by_role("button", name="변경 내용 확인").click()
@@ -306,7 +306,7 @@ def exercise_enterprise(browser, app, output, expect):
         expect(page.locator('#work-drawer [name="unit"]')).to_have_value("worker-health.service")
         page.keyboard.press("Escape")
         page.goto(ORIGIN + "/services")
-        expect(page.locator(".rail")).to_have_css("width", "240px")
+        expect(page.locator(".rail")).to_have_css("width", "256px")
         page.locator("[data-rail-toggle]").click()
         expect(page.locator(".rail")).to_have_css("width", "64px")
         page.locator("[data-rail-toggle]").click()

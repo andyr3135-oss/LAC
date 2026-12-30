@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/screenshots/readme/hero.png" alt="PLAC 대표 화면: 대시보드와 비밀번호 재설정 변경 확인 패널">
+  <img src="docs/screenshots/readme/hero.png" alt="PLAC 대표 화면: 대시보드와 서비스 재시작 변경 확인 패널">
 </p>
 
 PLAC · Linux Administration Center
